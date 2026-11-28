@@ -125,26 +125,38 @@ func buildAudioWhere(f AudioFilter) (string, []any) {
 	return sb.String(), args
 }
 
+// AudioSortOptions holds every sort order accepted by GET /api/audio, in the
+// order they are offered to clients. SortOption and its clause are shared with
+// the archive list, so the clause is always a trusted constant.
+var AudioSortOptions = []SortOption{
+	{"title_asc", "Title (A–Z)", "audio.title ASC, audio.id ASC"},
+	{"title_desc", "Title (Z–A)", "audio.title DESC, audio.id ASC"},
+	{"release_date_desc", "Release Date (Newest)", "audio.release_date IS NULL, audio.release_date DESC, audio.id ASC"},
+	{"release_date_asc", "Release Date (Oldest)", "audio.release_date IS NULL, audio.release_date ASC, audio.id ASC"},
+	{"created_at_desc", "Date Added (Newest)", "audio.created_at DESC, audio.id ASC"},
+	{"created_at_asc", "Date Added (Oldest)", "audio.created_at ASC, audio.id ASC"},
+	{"played_at_desc", "Recently Played", "audio_played.played_at IS NULL, audio_played.played_at DESC, audio.id ASC"},
+}
+
+const defaultAudioSort = "title_asc"
+
 // resolveAudioSort maps the public "sort" parameter to an ORDER BY clause.
 // Only constants are returned, so the value can be concatenated into the
 // statement safely; unknown values fall back to the historical title order.
 func resolveAudioSort(sort string) string {
-	switch sort {
-	case "title_desc":
-		return "audio.title DESC, audio.id ASC"
-	case "release_date_desc":
-		return "audio.release_date IS NULL, audio.release_date DESC, audio.id ASC"
-	case "release_date_asc":
-		return "audio.release_date IS NULL, audio.release_date ASC, audio.id ASC"
-	case "created_at_desc":
-		return "audio.created_at DESC, audio.id ASC"
-	case "created_at_asc":
-		return "audio.created_at ASC, audio.id ASC"
-	case "played_at_desc":
-		return "audio_played.played_at IS NULL, audio_played.played_at DESC, audio.id ASC"
-	default:
-		return "audio.title ASC, audio.id ASC"
+	for _, opt := range AudioSortOptions {
+		if opt.Value == sort {
+			return opt.clause
+		}
 	}
+
+	for _, opt := range AudioSortOptions {
+		if opt.Value == defaultAudioSort {
+			return opt.clause
+		}
+	}
+
+	return "audio.title ASC, audio.id ASC"
 }
 
 // audioPlayedJoin adds the caller's play state only when it is needed for the

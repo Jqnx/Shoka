@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as Pagination from '$lib/components/ui/pagination';
 	import * as Sidebar from '$lib/components/ui/sidebar';
+	import * as Select from '$lib/components/ui/select';
 	import AudioCard from '$lib/components/AudioCard.svelte';
 	import AudioSidebar from '$lib/components/AudioSidebar.svelte';
 	import FiltersTrigger from '$lib/components/FiltersTrigger.svelte';
@@ -48,6 +49,20 @@
 		audioEdit: 'updated'
 	};
 	const allSelected = $derived(data.audio.length > 0 && selectedCount === data.audio.length);
+
+	const DEFAULT_SORT = 'title_asc';
+
+	const sortValue = $derived(data.filters.sort || DEFAULT_SORT);
+	const sortLabel = $derived(
+		data.sortOptions.find((opt) => opt.value === sortValue)?.display_name ?? 'Sort'
+	);
+
+	function updateParam(name: string, value: string) {
+		const params = new URLSearchParams(page.url.searchParams);
+		params.set(name, value);
+		params.delete('page');
+		goto(resolve(`${page.url.pathname}?${params}`), { noScroll: true, keepFocus: true });
+	}
 
 	function exitSelection() {
 		selectionMode = false;
@@ -183,6 +198,26 @@
 						{/if}
 					</Button>
 				{:else}
+					<Select.Root
+						type="single"
+						value={sortValue}
+						onValueChange={(v) => updateParam('sort', v)}
+					>
+						<Select.Trigger class="h-8 w-[190px]">
+							{sortLabel}
+						</Select.Trigger>
+						<Select.Content>
+							<Select.Group>
+								<Select.Label>Sort</Select.Label>
+								{#each data.sortOptions as opt (opt.value)}
+									<Select.Item value={opt.value} label={opt.display_name}>
+										{opt.display_name}
+									</Select.Item>
+								{/each}
+							</Select.Group>
+						</Select.Content>
+					</Select.Root>
+
 					<FiltersTrigger />
 				{/if}
 			</div>

@@ -35,11 +35,12 @@ type ArchiveFilter struct {
 	UserID string
 }
 
-// SortOption is one valid value for ArchiveFilter.Sort. SortOptions is the
-// single source of truth for what the "sort" query param on GET
-// /api/archives accepts — both resolveSort and the /api/archives/sort-options
-// endpoint (see handlers.GetArchiveSortOptions) read from it, so adding a
-// new sort only requires a change here.
+// SortOption is one valid value for a list endpoint's "sort" parameter, with
+// the ORDER BY clause it resolves to. SortOptions and AudioSortOptions are the
+// single sources of truth for what GET /api/archives and GET /api/audio accept
+// — their resolvers and sort-options endpoints read from them. Adding a sort
+// whose clause references an additionally joined table (audio's played_at_desc)
+// also requires updating the join in that list query.
 type SortOption struct {
 	Value       string
 	DisplayName string

@@ -384,7 +384,7 @@ export type LibraryBrowseResponse = {
 	entries: LibraryBrowseEntry[];
 };
 
-export type ArchiveSortOption = {
+export type SortOptionResponse = {
 	value: string;
 	display_name: string;
 };

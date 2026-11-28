@@ -7,11 +7,11 @@ import type {
 	ArchiveLanguage,
 	ArchiveListResponse,
 	AudioListResponse,
-	ArchiveSortOption,
 	Character,
 	Circle,
 	MetadataSourceInfo,
 	Parody,
+	SortOptionResponse,
 	Tag,
 	VoiceActor
 } from '$lib/types';
@@ -38,6 +38,7 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 			q: url.searchParams.get('q') ?? '',
 			favorites: url.searchParams.get('favorites') === 'true' ? 'true' : '',
 			rating: /^[1-5]$/.test(rawRating) ? rawRating : '',
+			sort: url.searchParams.get('sort') ?? '',
 			tag: url.searchParams.getAll('tag'),
 			artist: url.searchParams.getAll('artist'),
 			circle: url.searchParams.getAll('circle'),
@@ -52,19 +53,22 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 		if (filters.q) audioParams.set('q', filters.q);
 		if (filters.favorites) audioParams.set('favorites', filters.favorites);
 		if (filters.rating) audioParams.set('rating', filters.rating);
+		if (filters.sort) audioParams.set('sort', filters.sort);
 		for (const tag of filters.tag) audioParams.append('tag', tag);
 		for (const artist of filters.artist) audioParams.append('artist', artist);
 		for (const circle of filters.circle) audioParams.append('circle', circle);
 		for (const voiceActor of filters.voice_actor) audioParams.append('voice_actor', voiceActor);
 
-		const [res, artistsRes, tagsRes, circlesRes, voiceActorsRes, languagesRes] = await Promise.all([
-			fetch(`/api/audio?${audioParams}`),
-			fetch('/api/artists/all'),
-			fetch('/api/tags/all'),
-			fetch('/api/circles/all'),
-			fetch('/api/voice-actors/all'),
-			fetch('/api/archives/languages')
-		]);
+		const [res, artistsRes, tagsRes, circlesRes, voiceActorsRes, languagesRes, sortOptionsRes] =
+			await Promise.all([
+				fetch(`/api/audio?${audioParams}`),
+				fetch('/api/artists/all'),
+				fetch('/api/tags/all'),
+				fetch('/api/circles/all'),
+				fetch('/api/voice-actors/all'),
+				fetch('/api/archives/languages'),
+				fetch('/api/audio/sort-options')
+			]);
 
 		const audio: AudioListResponse = res.ok
 			? await res.json()
@@ -74,6 +78,7 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 		const allCircles: Circle[] = circlesRes.ok ? await circlesRes.json() : [];
 		const voiceActors: VoiceActor[] = voiceActorsRes.ok ? await voiceActorsRes.json() : [];
 		const languages: ArchiveLanguage[] = languagesRes.ok ? await languagesRes.json() : [];
+		const sortOptions: SortOptionResponse[] = sortOptionsRes.ok ? await sortOptionsRes.json() : [];
 
 		return {
 			kind: 'audio' as const,
@@ -87,7 +92,8 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 			tags,
 			allCircles,
 			voiceActors,
-			languages
+			languages,
+			sortOptions
 		};
 	}
 
@@ -170,7 +176,7 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 	const characters: Character[] = charactersRes.ok ? await charactersRes.json() : [];
 	const parodies: Parody[] = parodiesRes.ok ? await parodiesRes.json() : [];
 	const allCircles: Circle[] = circlesRes.ok ? await circlesRes.json() : [];
-	const sortOptions: ArchiveSortOption[] = sortOptionsRes.ok ? await sortOptionsRes.json() : [];
+	const sortOptions: SortOptionResponse[] = sortOptionsRes.ok ? await sortOptionsRes.json() : [];
 	const categories: string[] = categoriesRes.ok ? await categoriesRes.json() : [];
 	const languages: ArchiveLanguage[] = languagesRes.ok ? await languagesRes.json() : [];
 	const metadataSources: MetadataSourceInfo[] = sourcesRes.ok ? await sourcesRes.json() : [];
