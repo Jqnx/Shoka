@@ -48,6 +48,23 @@ func (q *Queries) AddFavoriteAudioImage(ctx context.Context, arg AddFavoriteAudi
 	return err
 }
 
+const audioHasMetadataRelations = `-- name: AudioHasMetadataRelations :one
+;
+
+select exists (
+    select 1 from audio_circle ac where ac.audio_id = ?1
+) or exists (
+    select 1 from audio_voice_actor ava where ava.audio_id = ?1
+) as has_metadata
+`
+
+func (q *Queries) AudioHasMetadataRelations(ctx context.Context, audioID string) (*bool, error) {
+	row := q.db.QueryRowContext(ctx, audioHasMetadataRelations, audioID)
+	var has_metadata *bool
+	err := row.Scan(&has_metadata)
+	return has_metadata, err
+}
+
 const audioIsFavorited = `-- name: AudioIsFavorited :one
 ;
 
@@ -395,7 +412,7 @@ func (q *Queries) BulkRemoveAudioVoiceActors(ctx context.Context, arg BulkRemove
 const createAudio = `-- name: CreateAudio :one
 insert into audio (id, library_id, title, folder_path, mod_time, duration_seconds)
 values (?, ?, ?, ?, ?, ?)
-returning id, library_id, title, folder_path, mod_time, duration_seconds, release_date, language, created_at, updated_at, cover_index
+returning id, library_id, title, folder_path, mod_time, duration_seconds, release_date, language, created_at, updated_at, cover_index, cover_url, dlsite_url
 `
 
 type CreateAudioParams struct {
@@ -429,6 +446,8 @@ func (q *Queries) CreateAudio(ctx context.Context, arg CreateAudioParams) (Audio
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CoverIndex,
+		&i.CoverUrl,
+		&i.DlsiteUrl,
 	)
 	return i, err
 }
@@ -581,7 +600,7 @@ func (q *Queries) GetAudioArtistNames(ctx context.Context, id string) ([]string,
 const getAudioByID = `-- name: GetAudioByID :one
 ;
 
-select id, library_id, title, folder_path, mod_time, duration_seconds, release_date, language, created_at, updated_at, cover_index
+select id, library_id, title, folder_path, mod_time, duration_seconds, release_date, language, created_at, updated_at, cover_index, cover_url, dlsite_url
 from audio
 where id = ?
 `
@@ -601,6 +620,8 @@ func (q *Queries) GetAudioByID(ctx context.Context, id string) (Audio, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CoverIndex,
+		&i.CoverUrl,
+		&i.DlsiteUrl,
 	)
 	return i, err
 }
@@ -750,7 +771,7 @@ func (q *Queries) GetAudioImages(ctx context.Context, audioID string) ([]AudioIm
 const getAudioPathsByLibrary = `-- name: GetAudioPathsByLibrary :many
 ;
 
-select id, folder_path, mod_time
+select id, folder_path, mod_time, cover_url
 from audio
 where library_id = ?
 `
@@ -759,6 +780,7 @@ type GetAudioPathsByLibraryRow struct {
 	ID         string    `json:"id"`
 	FolderPath string    `json:"folder_path"`
 	ModTime    time.Time `json:"mod_time"`
+	CoverUrl   string    `json:"cover_url"`
 }
 
 func (q *Queries) GetAudioPathsByLibrary(ctx context.Context, libraryID string) ([]GetAudioPathsByLibraryRow, error) {
@@ -770,7 +792,12 @@ func (q *Queries) GetAudioPathsByLibrary(ctx context.Context, libraryID string) 
 	var items []GetAudioPathsByLibraryRow
 	for rows.Next() {
 		var i GetAudioPathsByLibraryRow
-		if err := rows.Scan(&i.ID, &i.FolderPath, &i.ModTime); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.FolderPath,
+			&i.ModTime,
+			&i.CoverUrl,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1426,6 +1453,42 @@ func (q *Queries) RepointAudioArtistLinks(ctx context.Context, arg RepointAudioA
 	return err
 }
 
+const setAudioCoverURL = `-- name: SetAudioCoverURL :exec
+;
+
+update audio
+set cover_url = ?
+where id = ?
+`
+
+type SetAudioCoverURLParams struct {
+	CoverUrl string `json:"cover_url"`
+	ID       string `json:"id"`
+}
+
+func (q *Queries) SetAudioCoverURL(ctx context.Context, arg SetAudioCoverURLParams) error {
+	_, err := q.db.ExecContext(ctx, setAudioCoverURL, arg.CoverUrl, arg.ID)
+	return err
+}
+
+const setAudioDlsiteURL = `-- name: SetAudioDlsiteURL :exec
+;
+
+update audio
+set dlsite_url = ?
+where id = ?
+`
+
+type SetAudioDlsiteURLParams struct {
+	DlsiteUrl string `json:"dlsite_url"`
+	ID        string `json:"id"`
+}
+
+func (q *Queries) SetAudioDlsiteURL(ctx context.Context, arg SetAudioDlsiteURLParams) error {
+	_, err := q.db.ExecContext(ctx, setAudioDlsiteURL, arg.DlsiteUrl, arg.ID)
+	return err
+}
+
 const touchAudio = `-- name: TouchAudio :exec
 ;
 
@@ -1471,7 +1534,8 @@ const updateAudioCoverIndex = `-- name: UpdateAudioCoverIndex :exec
 ;
 
 update audio
-set cover_index = ?
+set cover_index = ?,
+    cover_url = ''
 where id = ?
 `
 
@@ -1485,6 +1549,10 @@ type UpdateAudioCoverIndexParams struct {
 // clobber it. updated_at is left untouched on purpose: picking a cover is
 // not a content change and must not resurface the work in "recently
 // updated".
+//
+// Choosing a local image also clears cover_url: an imported DLsite cover and
+// a gallery image are two sources for the same render, and the later choice
+// wins.
 func (q *Queries) UpdateAudioCoverIndex(ctx context.Context, arg UpdateAudioCoverIndexParams) error {
 	_, err := q.db.ExecContext(ctx, updateAudioCoverIndex, arg.CoverIndex, arg.ID)
 	return err

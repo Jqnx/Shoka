@@ -3,6 +3,8 @@ package jobs
 import (
 	"Shoka/internal/database/sqlc"
 	"Shoka/internal/image"
+	"Shoka/internal/metadata"
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -91,8 +93,17 @@ func renderChosenAudioCover(
 		return false, fmt.Errorf("get audio images: %w", err)
 	}
 
+	handled, changed, err := renderImportedAudioCover(ctx, processor, queries, log, audio)
+	if err != nil {
+		return false, err
+	}
+
+	if handled {
+		return changed, nil
+	}
+
 	if len(images) == 0 {
-		return false, processor.EvictAll(image.AudioCacheKey(audioID))
+		return retryImportedCoverAfterEmptyScan(ctx, processor, queries, audioID, audio.CoverUrl)
 	}
 
 	index := image.AudioCoverIndex(audio.CoverIndex, len(images))
@@ -116,7 +127,15 @@ func renderChosenAudioCover(
 		return false, err
 	}
 
-	current, err := audioCoverCurrent(ctx, queries, audioID, relativePath)
+	if audio.CoverUrl != "" {
+		// The imported cover failed to download and this local image is the
+		// fallback. audioCoverCurrent would report stale forever because the
+		// row still names the remote source, so accept the fallback and let a
+		// later scan or cover job retry the URL.
+		return false, nil
+	}
+
+	current, err := audioCoverCurrent(ctx, queries, audioID, relativePath, "")
 	if err != nil {
 		return false, err
 	}
@@ -124,24 +143,76 @@ func renderChosenAudioCover(
 	return !current, nil
 }
 
-// audioCoverCurrent reports whether relativePath is still the image the row
-// selects. GenerateAudioCover writes atomically, but it renders whatever the
-// selection was before the check ran, so a changed selection or image list
-// would otherwise leave the wrong cover in place.
+// retryImportedCoverAfterEmptyScan evicts the cache for a work with no local
+// images, unless a metadata job changed cover_url after this render read the
+// row: then changed=true retries the imported cover instead of deleting the
+// file the other job just wrote. A URL that is still the one that just failed
+// is not a change; retrying it only fails the job again.
+func retryImportedCoverAfterEmptyScan(
+	ctx context.Context,
+	processor *image.Processor,
+	queries *sqlc.Queries,
+	audioID, seenCoverURL string,
+) (changed bool, err error) {
+	latest, err := queries.GetAudioByID(ctx, audioID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, processor.EvictAll(image.AudioCacheKey(audioID))
+		}
+
+		return false, fmt.Errorf("recheck audio %s: %w", audioID, err)
+	}
+
+	if latest.CoverUrl != "" {
+		return latest.CoverUrl != seenCoverURL, nil
+	}
+
+	return false, processor.EvictAll(image.AudioCacheKey(audioID))
+}
+
+// renderImportedAudioCover renders the stored DLsite cover. handled is false
+// when the work has no imported cover or the download failed, in which case
+// the caller falls back to the local gallery image.
+func renderImportedAudioCover(
+	ctx context.Context,
+	processor *image.Processor,
+	queries *sqlc.Queries,
+	log *slog.Logger,
+	audio sqlc.Audio,
+) (handled, changed bool, err error) {
+	if audio.CoverUrl == "" {
+		return false, false, nil
+	}
+
+	data, err := metadata.DownloadDLsiteCover(ctx, audio.CoverUrl)
+	if err != nil {
+		log.Warn("download imported audio cover failed, falling back to local image",
+			"audio_id", audio.ID, "url", audio.CoverUrl, "error", err)
+
+		return false, false, nil
+	}
+
+	if err := processor.GenerateAudioCover(ctx, audio.ID, bytes.NewReader(data)); err != nil {
+		return true, false, err
+	}
+
+	current, err := audioCoverCurrent(ctx, queries, audio.ID, "", audio.CoverUrl)
+	if err != nil {
+		return true, false, err
+	}
+
+	return true, !current, nil
+}
+
+// audioCoverCurrent reports whether the rendered source is still the one the
+// row selects. GenerateAudioCover writes atomically, but it renders whatever
+// the selection was before the check ran, so a changed selection, image list,
+// or imported cover URL would otherwise leave the wrong cover in place.
 func audioCoverCurrent(
 	ctx context.Context,
 	queries *sqlc.Queries,
-	audioID, relativePath string,
+	audioID, relativePath, coverURL string,
 ) (bool, error) {
-	latest, err := queries.GetAudioImages(ctx, audioID)
-	if err != nil {
-		return false, fmt.Errorf("recheck audio images: %w", err)
-	}
-
-	if len(latest) == 0 {
-		return false, nil
-	}
-
 	audio, err := queries.GetAudioByID(ctx, audioID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -149,6 +220,23 @@ func audioCoverCurrent(
 		}
 
 		return false, fmt.Errorf("recheck audio %s: %w", audioID, err)
+	}
+
+	if coverURL != "" {
+		return audio.CoverUrl == coverURL, nil
+	}
+
+	if audio.CoverUrl != "" {
+		return false, nil
+	}
+
+	latest, err := queries.GetAudioImages(ctx, audioID)
+	if err != nil {
+		return false, fmt.Errorf("recheck audio images: %w", err)
+	}
+
+	if len(latest) == 0 {
+		return false, nil
 	}
 
 	index := image.AudioCoverIndex(audio.CoverIndex, len(latest))

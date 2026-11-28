@@ -196,6 +196,19 @@
 			</div>
 
 			<dl class="mt-4 grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[7rem_1fr]">
+				{#if a.dlsite_id}
+					<dt class="text-muted-foreground">DLsite ID</dt>
+					<dd class="font-mono">
+						{#if a.dlsite_url}
+							<a href={a.dlsite_url} target="_blank" rel="noreferrer" class="hover:underline">
+								{a.dlsite_id}
+							</a>
+						{:else}
+							{a.dlsite_id}
+						{/if}
+					</dd>
+				{/if}
+
 				<dt class="text-muted-foreground">Duration</dt>
 				<dd>{formatDuration(a.duration_seconds)}</dd>
 

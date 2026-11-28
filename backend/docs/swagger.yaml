@@ -197,6 +197,29 @@ definitions:
       total:
         type: integer
     type: object
+  handlers.AudioMetadataPreview:
+    properties:
+      circle:
+        type: string
+      cover_url:
+        type: string
+      product_id:
+        type: string
+      release_date:
+        type: string
+      store_url:
+        type: string
+      tags:
+        items:
+          type: string
+        type: array
+      title:
+        type: string
+      voice_actors:
+        items:
+          type: string
+        type: array
+    type: object
   handlers.AudioResponse:
     properties:
       artists:
@@ -218,6 +241,16 @@ definitions:
         type: string
       cover_width:
         type: integer
+      dlsite_id:
+        description: |-
+          DLsiteID is the RJ/VJ/BJ product code derived from the work's folder
+          name, or its title when the folder has none.
+        type: string
+      dlsite_url:
+        description: |-
+          DLsiteURL is the product page captured from DLsite, or the maniax page
+          for an RJ work that has not been fetched yet.
+        type: string
       duration_seconds:
         type: integer
       id:
@@ -898,6 +931,16 @@ definitions:
         type: array
       circle:
         type: string
+      cover_url:
+        description: |-
+          CoverURL is optional: omitted leaves the cover alone, an empty string
+          clears an imported DLsite cover, and an img.dlsite.jp URL imports it.
+        type: string
+      dlsite_url:
+        description: |-
+          DLsiteURL is optional: omitted leaves the stored product page alone, an
+          empty string clears it, and a dlsite.com work URL stores it.
+        type: string
       language:
         type: string
       release_date:
@@ -1024,6 +1067,8 @@ definitions:
         items:
           type: string
         type: array
+      cover_url:
+        type: string
       language:
         type: string
       page_count:
@@ -1047,6 +1092,13 @@ definitions:
           URLs are the archive's source links (nhentai/e-hentai galleries,
           ComicInfo <Web>, hand-pasted). Unlike every other slice here they
           union across pipeline sources rather than first-wins — see merge().
+        items:
+          type: string
+        type: array
+      voice_actors:
+        description: |-
+          VoiceActors and CoverURL are populated by audio-capable sources
+          (DLsite); ApplyMetadata ignores them for archives.
         items:
           type: string
         type: array
@@ -3262,8 +3314,9 @@ paths:
     patch:
       consumes:
       - application/json
-      description: 'Full replacement of the scalar metadata and every relation. This
-        is a manual edit: there is no remote metadata source for audio.'
+      description: Full replacement of the scalar metadata and every relation. An
+        optional cover_url imports a DLsite cover (empty clears one). Metadata is
+        saved even when the cover download fails.
       parameters:
       - description: Audio ID
         in: path
@@ -3595,6 +3648,126 @@ paths:
           schema:
             $ref: '#/definitions/response.Error'
       summary: Get one image's gallery thumbnail
+      tags:
+      - audio
+  /api/audio/{id}/metadata/dlsite:
+    post:
+      description: Resolves the work by its RJ/VJ/BJ product code, or searches DLsite
+        by title when the work has no code, then applies the best match. A DLsite
+        cover is imported when available.
+      parameters:
+      - description: Audio ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.AudioResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Fetch and apply DLsite metadata to an audio work
+      tags:
+      - audio
+  /api/audio/{id}/metadata/dlsite/{product_id}:
+    post:
+      description: Returns the fields needed to prefill the Edit audio sheet without
+        applying anything.
+      parameters:
+      - description: Audio ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: DLsite product code (RJ/VJ/BJ + digits)
+        in: path
+        name: product_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.AudioMetadataPreview'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Preview one DLsite product
+      tags:
+      - audio
+  /api/audio/{id}/metadata/dlsite/search:
+    get:
+      description: Returns lightweight candidates for manual selection. A query containing
+        an RJ/VJ/BJ code resolves that product directly.
+      parameters:
+      - description: Audio ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Search query (defaults to the work's title)
+        in: query
+        name: q
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/metadata.SearchResult'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Search DLsite audio works
       tags:
       - audio
   /api/audio/{id}/played:

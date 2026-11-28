@@ -39,6 +39,8 @@ CREATE TABLE audio (
     release_date DATETIME,
     language TEXT,
     cover_index INTEGER NOT NULL DEFAULT 0,
+    cover_url TEXT NOT NULL DEFAULT '',
+    dlsite_url TEXT NOT NULL DEFAULT '',
     created_at DATETIME NOT NULL,
     updated_at DATETIME NOT NULL
 );

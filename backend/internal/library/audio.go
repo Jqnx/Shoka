@@ -289,17 +289,22 @@ func (s *AudioScanner) processWork(
 			return 0, 0, err
 		}
 
+		s.enqueueAudioMetadata(ctx, record.ID)
+
 		return 0, 1, nil
 	case audioReordered:
 		if err := s.reorderAudio(ctx, record.ID, work.audio); err != nil {
 			return 0, 0, err
 		}
 
+		s.enqueueAudioMetadata(ctx, record.ID)
+
 		return 0, 1, nil
 	case audioUnchanged:
 		// Unchanged files, but the cached cover may be missing or rendered
 		// with older settings: re-render it without touching the work's rows.
-		s.enqueueStaleCover(ctx, record.ID, work)
+		s.enqueueStaleCover(ctx, record.ID, record.CoverUrl, work)
+		s.enqueueAudioMetadata(ctx, record.ID)
 
 		return 0, 0, nil
 	}
@@ -406,13 +411,36 @@ func (s *AudioScanner) reorderAudio(ctx context.Context, audioID string, order [
 
 // enqueueStaleCover re-renders an unchanged work's cover when the cache is
 // missing or predates the current render settings.
-func (s *AudioScanner) enqueueStaleCover(ctx context.Context, audioID string, work audioWork) {
-	if len(work.images) == 0 || !image.AudioCoverStale(s.cfg.Cache.Dir, audioID) {
+func (s *AudioScanner) enqueueStaleCover(ctx context.Context, audioID, coverURL string, work audioWork) {
+	if len(work.images) == 0 && coverURL == "" {
+		return
+	}
+
+	if !image.AudioCoverStale(s.cfg.Cache.Dir, audioID) {
 		return
 	}
 
 	if err := s.queue.EnqueueOnce(ctx, jobs.JobTypeAudioCover, jobs.AudioCoverPayload{AudioID: audioID}); err != nil {
 		s.log.Warn("failed to enqueue audio cover", "audio_id", audioID, "error", err)
+	}
+}
+
+// enqueueAudioMetadata queues a DLsite fill for a work that has neither a
+// circle nor a voice actor. EnqueueOnce dedupes a pending fetch; the job
+// re-checks the relations so a race cannot clobber a manual edit.
+func (s *AudioScanner) enqueueAudioMetadata(ctx context.Context, audioID string) {
+	has, err := s.queries.AudioHasMetadataRelations(ctx, audioID)
+	if err != nil {
+		s.log.Warn("check audio metadata relations failed", "audio_id", audioID, "error", err)
+		return
+	}
+
+	if has != nil && *has {
+		return
+	}
+
+	if err := s.queue.EnqueueOnce(ctx, jobs.JobTypeAudioMetadata, jobs.AudioMetadataPayload{AudioID: audioID}); err != nil {
+		s.log.Warn("failed to enqueue audio metadata", "audio_id", audioID, "error", err)
 	}
 }
 
@@ -447,6 +475,8 @@ func (s *AudioScanner) addAudio(ctx context.Context, lib sqlc.Library, work audi
 	if err := s.writeFiles(ctx, s.queries, audioID, work, durations); err != nil {
 		return err
 	}
+
+	s.enqueueAudioMetadata(ctx, audioID)
 
 	if len(work.images) > 0 {
 		if err := s.queue.Enqueue(ctx, jobs.JobTypeAudioCover, jobs.AudioCoverPayload{AudioID: audioID}); err != nil {
@@ -595,13 +625,12 @@ func (s *AudioScanner) updateAudio(ctx context.Context, audioID string, work aud
 
 	_ = os.RemoveAll(filepath.Join(s.cfg.Cache.Dir, image.AudioCacheKey(audioID)))
 
-	if len(work.images) > 0 {
-		// Enqueue rather than EnqueueOnce: a cover job that was already
-		// running read the pre-update image list, and EnqueueOnce would treat
-		// it as pending and suppress the replacement.
-		if err := s.queue.Enqueue(ctx, jobs.JobTypeAudioCover, jobs.AudioCoverPayload{AudioID: audioID}); err != nil {
-			return err
-		}
+	// Enqueue rather than EnqueueOnce: a cover job that was already running
+	// read the pre-update image list, and EnqueueOnce would treat it as pending
+	// and suppress the replacement. The job also renders a stored DLsite cover
+	// with no local images, and no-ops when there is neither.
+	if err := s.queue.Enqueue(ctx, jobs.JobTypeAudioCover, jobs.AudioCoverPayload{AudioID: audioID}); err != nil {
+		return err
 	}
 
 	s.log.Info("audio work updated", "id", audioID)

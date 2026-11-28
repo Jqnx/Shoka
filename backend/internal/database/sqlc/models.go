@@ -127,6 +127,8 @@ type Audio struct {
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
 	CoverIndex      int64      `json:"cover_index"`
+	CoverUrl        string     `json:"cover_url"`
+	DlsiteUrl       string     `json:"dlsite_url"`
 }
 
 type AudioArtist struct {

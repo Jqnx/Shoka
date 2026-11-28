@@ -263,28 +263,18 @@ func merge(dst, src *Result) {
 // mergeScalars fills dst's still-unset scalar fields from src: the first
 // source to provide a value wins.
 func mergeScalars(dst, src *Result) {
-	if dst.Title == nil && src.Title != nil {
-		dst.Title = src.Title
-	}
+	mergePtr(&dst.Title, src.Title)
+	mergePtr(&dst.Summary, src.Summary)
+	mergePtr(&dst.Language, src.Language)
+	mergePtr(&dst.Category, src.Category)
+	mergePtr(&dst.ReleaseDate, src.ReleaseDate)
+	mergePtr(&dst.PageCount, src.PageCount)
+	mergePtr(&dst.CoverURL, src.CoverURL)
+}
 
-	if dst.Summary == nil && src.Summary != nil {
-		dst.Summary = src.Summary
-	}
-
-	if dst.Language == nil && src.Language != nil {
-		dst.Language = src.Language
-	}
-
-	if dst.Category == nil && src.Category != nil {
-		dst.Category = src.Category
-	}
-
-	if dst.ReleaseDate == nil && src.ReleaseDate != nil {
-		dst.ReleaseDate = src.ReleaseDate
-	}
-
-	if dst.PageCount == nil && src.PageCount != nil {
-		dst.PageCount = src.PageCount
+func mergePtr[T any](dst **T, src *T) {
+	if *dst == nil && src != nil {
+		*dst = src
 	}
 }
 
@@ -300,6 +290,7 @@ func mergeSlices(dst, src *Result) {
 		{&dst.Parodies, src.Parodies},
 		{&dst.Circles, src.Circles},
 		{&dst.Characters, src.Characters},
+		{&dst.VoiceActors, src.VoiceActors},
 	} {
 		if len(*f.dst) == 0 && len(f.src) > 0 {
 			*f.dst = f.src

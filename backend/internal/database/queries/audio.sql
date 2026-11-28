@@ -11,7 +11,7 @@ where id = ?
 ;
 
 -- name: GetAudioPathsByLibrary :many
-select id, folder_path, mod_time
+select id, folder_path, mod_time, cover_url
 from audio
 where library_id = ?
 ;
@@ -45,9 +45,34 @@ where id = ?
 -- clobber it. updated_at is left untouched on purpose: picking a cover is
 -- not a content change and must not resurface the work in "recently
 -- updated".
+--
+-- Choosing a local image also clears cover_url: an imported DLsite cover and
+-- a gallery image are two sources for the same render, and the later choice
+-- wins.
 update audio
-set cover_index = ?
+set cover_index = ?,
+    cover_url = ''
 where id = ?
+;
+
+-- name: SetAudioCoverURL :exec
+update audio
+set cover_url = ?
+where id = ?
+;
+
+-- name: SetAudioDlsiteURL :exec
+update audio
+set dlsite_url = ?
+where id = ?
+;
+
+-- name: AudioHasMetadataRelations :one
+select exists (
+    select 1 from audio_circle ac where ac.audio_id = sqlc.arg('audio_id')
+) or exists (
+    select 1 from audio_voice_actor ava where ava.audio_id = sqlc.arg('audio_id')
+) as has_metadata
 ;
 
 -- name: ListAudioIDsByLibrary :many

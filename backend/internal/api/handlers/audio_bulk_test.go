@@ -30,6 +30,8 @@ CREATE TABLE audio (
     release_date DATETIME,
     language TEXT,
     cover_index INTEGER NOT NULL DEFAULT 0,
+    cover_url TEXT NOT NULL DEFAULT '',
+    dlsite_url TEXT NOT NULL DEFAULT '',
     created_at DATETIME NOT NULL DEFAULT (datetime('now')),
     updated_at DATETIME NOT NULL DEFAULT (datetime('now'))
 );
@@ -120,7 +122,7 @@ func newBulkAudioHandler(t *testing.T) (*AudioHandler, *sql.DB) {
 		t.Fatalf("seed schema: %v", err)
 	}
 
-	h := NewAudioHandler(sqlc.New(db), db, nil, nil, nil, nil, slog.New(slog.DiscardHandler))
+	h := NewAudioHandler(sqlc.New(db), db, nil, nil, nil, nil, nil, slog.New(slog.DiscardHandler))
 
 	return h, db
 }

@@ -24,6 +24,10 @@ type Result struct {
 	Parodies    []string   `json:"parodies"`
 	Circles     []string   `json:"circles"`
 	Characters  []string   `json:"characters"`
+	// VoiceActors and CoverURL are populated by audio-capable sources
+	// (DLsite); ApplyMetadata ignores them for archives.
+	VoiceActors []string `json:"voice_actors"`
+	CoverURL    *string  `json:"cover_url"`
 	// URLs are the archive's source links (nhentai/e-hentai galleries,
 	// ComicInfo <Web>, hand-pasted). Unlike every other slice here they
 	// union across pipeline sources rather than first-wins — see merge().

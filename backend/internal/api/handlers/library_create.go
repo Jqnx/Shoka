@@ -145,15 +145,21 @@ func (h *LibraryHandler) insertLibrary(w http.ResponseWriter, r *http.Request, p
 }
 
 // seedDefaultLibrarySources inserts the default per-source settings rows for a
-// freshly created library. A failure here is logged and otherwise ignored:
-// the library itself exists and can be scanned, and the settings dialog
-// upserts a missing row the first time it is saved.
-func (h *LibraryHandler) seedDefaultLibrarySources(ctx context.Context, libraryID string) {
+// freshly created library. Audio libraries get DLsite enabled because their
+// works are usually product-code folders. A failure here is logged and
+// otherwise ignored: the library itself exists and can be scanned, and the
+// settings dialog upserts a missing row the first time it is saved.
+func (h *LibraryHandler) seedDefaultLibrarySources(ctx context.Context, libraryID, libraryType string) {
 	for _, src := range defaultLibrarySources {
+		enabled := src.Enabled
+		if src.Name == "dlsite" && libraryType == libraryTypeAudio {
+			enabled = true
+		}
+
 		if _, err := h.queries.UpsertLibrarySource(ctx, sqlc.UpsertLibrarySourceParams{
 			LibraryID:         libraryID,
 			Source:            src.Name,
-			Enabled:           boolToInt(src.Enabled),
+			Enabled:           boolToInt(enabled),
 			MagazineBlocklist: "[]",
 			MiscBlocklist:     "[]",
 		}); err != nil {
