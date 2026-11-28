@@ -8,7 +8,8 @@ func TestTrackFolder(t *testing.T) {
 	tests := map[string]string{
 		"chapter.wav":                 "",
 		"SEあり/chapter.wav":            "SEあり",
-		"SEなし/disc1/chapter.wav":      "SEなし",
+		"SEなし/disc1/chapter.wav":      "SEなし/disc1",
+		"01_WAV/SEあり/track 01.wav":    "01_WAV/SEあり",
 		"01_本編『SEありWAV』/track 01.wav": "01_本編『SEありWAV』",
 	}
 

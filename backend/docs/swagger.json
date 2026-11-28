@@ -306,7 +306,7 @@
                 }
             },
             "patch": {
-                "description": "Partial update — omitted fields are left unchanged. The library's path and type are immutable after creation. Set scan_interval_minutes to 0 to disable periodic scanning, or to at least 15 to enable it. default_audio_folder names the top-level folder audio works open on; empty clears it.",
+                "description": "Partial update — omitted fields are left unchanged. The library's path and type are immutable after creation. Set scan_interval_minutes to 0 to disable periodic scanning, or to at least 15 to enable it. default_audio_folder names the track folder audio works open on, relative to the work root (e.g. 01_WAV/SEあり); empty clears it.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5545,7 +5545,7 @@
                     "type": "integer"
                 },
                 "folder": {
-                    "description": "Top-level folder under the work, or \"\" for files at the work root. Works\nthat ship versions (with/without sound effects) keep each version here.",
+                    "description": "Folder path under the work (\"/\"-separated, any depth), or \"\" for files at\nthe work root. Each distinct path is its own folder in the explorer, so\nsibling versions (01_WAV/SEあり, 01_WAV/SEなし) are never merged.",
                     "type": "string"
                 },
                 "index": {
@@ -6043,7 +6043,7 @@
                     "type": "string"
                 },
                 "default_audio_folder": {
-                    "description": "Audio-only: top-level folder each work opens on. Empty means no\npreference (the first folder).",
+                    "description": "Audio-only: folder path each work opens on (\"/\"-separated, any depth).\nEmpty means no preference: the first folder whose name contains SEあり\nand has tracks, else the first folder with tracks (or the work root).",
                     "type": "string"
                 },
                 "id": {
@@ -6485,7 +6485,7 @@
             "type": "object",
             "properties": {
                 "default_audio_folder": {
-                    "description": "Audio libraries only: the top-level track folder works open on. Empty\nclears the preference. Send the folder name alone, not a path.",
+                    "description": "Audio libraries only: the track folder works open on, relative to the\nwork root (e.g. \"01_WAV/SEあり\"). Empty clears the preference.",
                     "type": "string"
                 },
                 "name": {

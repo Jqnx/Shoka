@@ -8,7 +8,7 @@
 	import { Separator } from '$lib/components/ui/separator';
 	import * as Tabs from '$lib/components/ui/tabs/index.js';
 	import AudioImageGallery from '$lib/components/AudioImageGallery.svelte';
-	import AudioWorkTracks from '$lib/components/AudioWorkTracks.svelte';
+	import AudioWorkExplorer from '$lib/components/AudioWorkExplorer.svelte';
 	import EditAudioSheet from '$lib/components/EditAudioSheet.svelte';
 	import { player } from '$lib/player.svelte';
 	import { audioCoverSrc } from '$lib/types';
@@ -267,7 +267,9 @@
 	<Separator class="my-8" />
 
 	{#snippet player()}
-		<AudioWorkTracks audio={a} {defaultFolder} />
+		{#key a.id}
+			<AudioWorkExplorer audio={a} {defaultFolder} />
+		{/key}
 	{/snippet}
 
 	{#if a.images.length}

@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -75,8 +76,9 @@ func NewAudioHandler(
 type AudioTrackResponse struct {
 	Index int    `json:"index"`
 	Name  string `json:"name"`
-	// Top-level folder under the work, or "" for files at the work root. Works
-	// that ship versions (with/without sound effects) keep each version here.
+	// Folder path under the work ("/"-separated, any depth), or "" for files at
+	// the work root. Each distinct path is its own folder in the explorer, so
+	// sibling versions (01_WAV/SEあり, 01_WAV/SEなし) are never merged.
 	Folder          string `json:"folder"`
 	DurationSeconds int64  `json:"duration_seconds"`
 }
@@ -666,18 +668,18 @@ func parseAudioReleaseDate(w http.ResponseWriter, raw *string) (*time.Time, bool
 	return &parsed, true
 }
 
-// trackFolder returns the top-level folder a track lives in, relative to the
-// work root, or "" when the file sits at the root. Versions are sibling
-// folders, so this is the unit the explorer opens.
+// trackFolder returns the folder a track lives in, relative to the work root,
+// or "" when the file sits at the root. Works commonly nest a version folder
+// under an audio folder (01_WAV/SEあり), so the whole relative path is the
+// unit the explorer opens: collapsing it to the first segment would merge
+// sibling versions into one list.
 func trackFolder(relativePath string) string {
-	dir := filepath.ToSlash(filepath.Dir(relativePath))
+	dir := path.Dir(filepath.ToSlash(relativePath))
 	if dir == "." {
 		return ""
 	}
 
-	folder, _, _ := strings.Cut(dir, "/")
-
-	return folder
+	return dir
 }
 
 // optionalName trims an optional name, turning a blank into nil.
