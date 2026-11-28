@@ -21,10 +21,15 @@ func TestParseDefaultAudioFolder(t *testing.T) {
 	}{
 		{"omitted keeps stored", nil, audioLib, "SEなし", true},
 		{"trims", new("  SEあり "), audioLib, "SEあり", true},
+		{"accepts nested path", new("01_WAV/SEなし"), audioLib, "01_WAV/SEなし", true},
 		{"clears", new(""), audioLib, "", true},
-		{"rejects separator", new("SE/なし"), audioLib, "", false},
+		{"rejects absolute path", new("/SEなし"), audioLib, "", false},
+		{"rejects backslash", new(`01_WAV\SEなし`), audioLib, "", false},
 		{"rejects dot", new("."), audioLib, "", false},
 		{"rejects parent reference", new(".."), audioLib, "", false},
+		{"rejects traversal inside", new("01_WAV/../SEなし"), audioLib, "", false},
+		{"rejects empty segment", new("01_WAV//SEなし"), audioLib, "", false},
+		{"rejects trailing separator", new("01_WAV/SEなし/"), audioLib, "", false},
 		{"non-audio empty is harmless", new(""), doujinshiLib, "", true},
 		{"rejects value on non-audio", new("SEなし"), doujinshiLib, "", false},
 	}

@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -71,8 +72,9 @@ type LibraryResponse struct {
 	// 0 means periodic scanning is off.
 	ScanIntervalMinutes int64 `json:"scan_interval_minutes"`
 	WatchEnabled        bool  `json:"watch_enabled"`
-	// Audio-only: top-level folder each work opens on. Empty means no
-	// preference (the first folder).
+	// Audio-only: folder path each work opens on ("/"-separated, any depth).
+	// Empty means no preference: the first folder whose name contains SEあり
+	// and has tracks, else the first folder with tracks (or the work root).
 	DefaultAudioFolder string `json:"default_audio_folder"`
 	// Omitted when the library has never been scanned.
 	LastScannedAt string `json:"last_scanned_at,omitempty"`
@@ -220,14 +222,15 @@ type UpdateLibraryRequest struct {
 	// 0 disables periodic scanning; anything else must be >= 15.
 	ScanIntervalMinutes *int64 `json:"scan_interval_minutes"`
 	WatchEnabled        *bool  `json:"watch_enabled"`
-	// Audio libraries only: the top-level track folder works open on. Empty
-	// clears the preference. Send the folder name alone, not a path.
+	// Audio libraries only: the track folder works open on, relative to the
+	// work root (e.g. "01_WAV/SEあり"). Empty clears the preference.
 	DefaultAudioFolder *string `json:"default_audio_folder"`
 }
 
 // parseDefaultAudioFolder resolves the optional update field against the
-// stored value. Only a top-level folder name is meaningful: works are grouped
-// by their first path segment, so separators could never match.
+// stored value. The value is a folder path relative to a work's root, since
+// versions are often nested (01_WAV/SEあり); absolute paths and parent
+// references are rejected so it can only ever name a folder inside a work.
 func parseDefaultAudioFolder(w http.ResponseWriter, raw *string, current sqlc.Library) (string, bool) {
 	if raw == nil {
 		return current.DefaultAudioFolder, true
@@ -240,8 +243,8 @@ func parseDefaultAudioFolder(w http.ResponseWriter, raw *string, current sqlc.Li
 		return "", false
 	}
 
-	if strings.ContainsAny(folder, `/\`) || folder == "." || folder == ".." {
-		response.BadRequest(w, "default_audio_folder must be a top-level folder name")
+	if !validWorkFolder(folder) {
+		response.BadRequest(w, "default_audio_folder must be a relative folder path")
 
 		return "", false
 	}
@@ -249,10 +252,32 @@ func parseDefaultAudioFolder(w http.ResponseWriter, raw *string, current sqlc.Li
 	return folder, true
 }
 
+// validWorkFolder reports whether raw is a clean, relative folder path: empty
+// (the work root), or "/"-separated segments that are not empty, ".", ".." or
+// absolute. Backslashes are rejected rather than normalized so a stored value
+// always matches the "/"-separated folder paths the API returns.
+func validWorkFolder(raw string) bool {
+	if raw == "" {
+		return true
+	}
+
+	if strings.Contains(raw, `\`) || path.IsAbs(raw) || path.Clean(raw) != raw {
+		return false
+	}
+
+	for segment := range strings.SplitSeq(raw, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return false
+		}
+	}
+
+	return true
+}
+
 // UpdateLibrary godoc
 //
 //	@Summary		Update a library's name and scan settings
-//	@Description	Partial update — omitted fields are left unchanged. The library's path and type are immutable after creation. Set scan_interval_minutes to 0 to disable periodic scanning, or to at least 15 to enable it. default_audio_folder names the top-level folder audio works open on; empty clears it.
+//	@Description	Partial update — omitted fields are left unchanged. The library's path and type are immutable after creation. Set scan_interval_minutes to 0 to disable periodic scanning, or to at least 15 to enable it. default_audio_folder names the track folder audio works open on, relative to the work root (e.g. 01_WAV/SEあり); empty clears it.
 //	@Tags			admin
 //	@Accept			json
 //	@Param			id		path		string					true	"Library ID"

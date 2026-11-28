@@ -176,11 +176,12 @@
 								id="default-audio-folder"
 								name="default_audio_folder"
 								value={data.library.default_audio_folder}
-								placeholder="e.g. SEなし"
+								placeholder="e.g. 01_WAV/SEなし"
 							/>
 							<Field.Description>
-								Top-level track folder each work opens on, such as the version without sound
-								effects. Works that don't have it open on their first folder.
+								Track folder each work opens on, relative to the work root. Without one, a work
+								opens its first folder whose name contains SEあり and has tracks, else its first
+								folder with tracks.
 							</Field.Description>
 						</Field.Field>
 					{/if}
