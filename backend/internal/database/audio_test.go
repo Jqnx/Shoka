@@ -152,6 +152,30 @@ func TestListAudioSort(t *testing.T) {
 	}
 }
 
+func TestAudioSortOptions(t *testing.T) {
+	t.Parallel()
+
+	want := []string{
+		"title_asc", "title_desc",
+		"release_date_desc", "release_date_asc",
+		"created_at_desc", "created_at_asc",
+		"played_at_desc",
+	}
+
+	got := make([]string, len(AudioSortOptions))
+	for i, opt := range AudioSortOptions {
+		got[i] = opt.Value
+	}
+
+	if !slices.Equal(got, want) {
+		t.Fatalf("AudioSortOptions values = %v, want %v", got, want)
+	}
+
+	if got, want := resolveAudioSort("bogus"), resolveAudioSort(defaultAudioSort); got != want {
+		t.Errorf("resolveAudioSort(bogus) = %q, want default %q", got, want)
+	}
+}
+
 // Marking an already-played work must bump played_at, otherwise "Recently
 // Played" would only ever reflect the first time each work was marked.
 func TestMarkAudioPlayedBumpsTimestamp(t *testing.T) {

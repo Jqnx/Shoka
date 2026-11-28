@@ -2994,7 +2994,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Sort order (title_asc, title_desc, release_date_asc, release_date_desc, created_at_asc, created_at_desc, played_at_desc)",
+                        "description": "Sort order; valid values come from GET /api/audio/sort-options",
                         "name": "sort",
                         "in": "query"
                     },
@@ -3164,6 +3164,29 @@ const docTemplate = `{
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/audio/sort-options": {
+            "get": {
+                "description": "Returns every valid value for the \"sort\" query param on GET /api/audio, with a display name for UI dropdowns",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "audio"
+                ],
+                "summary": "List audio sort options",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.SortOptionResponse"
+                            }
                         }
                     }
                 }

@@ -317,7 +317,7 @@ func (h *AudioHandler) audioResponseFor(ctx context.Context, audio sqlc.Audio, u
 //	@Param			q			query		string	false	"Title/artist/tag/circle/voice actor search (3+ characters)"
 //	@Param			favorites	query		bool	false	"Only works the current user has favorited"
 //	@Param			played		query		bool	false	"Only works the current user has started or finished"
-//	@Param			sort		query		string	false	"Sort order (title_asc, title_desc, release_date_asc, release_date_desc, created_at_asc, created_at_desc, played_at_desc)"
+//	@Param			sort		query		string	false	"Sort order; valid values come from GET /api/audio/sort-options"
 //	@Param			rating		query		int		false	"Only works the current user rated this many stars (1-5)"
 //	@Param			tag			query		string	false	"Filter by tag name (repeatable)"
 //	@Param			artist		query		string	false	"Filter by artist name (repeatable)"
@@ -361,6 +361,26 @@ func (h *AudioHandler) GetAudios(w http.ResponseWriter, r *http.Request) {
 		Page:  page,
 		Limit: limit,
 	})
+}
+
+// GetAudioSortOptions godoc
+//
+//	@Summary		List audio sort options
+//	@Description	Returns every valid value for the "sort" query param on GET /api/audio, with a display name for UI dropdowns
+//	@Tags			audio
+//	@Produce		json
+//	@Success		200	{array}		SortOptionResponse
+//	@Router			/api/audio/sort-options [get]
+func (h *AudioHandler) GetAudioSortOptions(w http.ResponseWriter, _ *http.Request) {
+	items := make([]SortOptionResponse, 0, len(database.AudioSortOptions))
+	for _, opt := range database.AudioSortOptions {
+		items = append(items, SortOptionResponse{
+			Value:       opt.Value,
+			DisplayName: opt.DisplayName,
+		})
+	}
+
+	response.JSON(w, http.StatusOK, items)
 }
 
 // audioFilterFromRequest reads the list query parameters into an unfiltered

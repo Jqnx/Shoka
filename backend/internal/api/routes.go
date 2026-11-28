@@ -194,6 +194,7 @@ func mountEntityRoutes(r chi.Router, h apiHandlers) {
 // the voice actor taxonomy endpoints.
 func mountAudioRoutes(r chi.Router, h apiHandlers) {
 	r.Get("/api/audio", h.audio.GetAudios)
+	r.Get("/api/audio/sort-options", h.audio.GetAudioSortOptions)
 	r.Route("/api/audio/bulk", func(r chi.Router) {
 		r.With(requirePermission(auth.AudioUpdate)).Patch("/", h.audio.BulkUpdateAudios)
 		r.Put("/played", h.audio.BulkUpdateAudioPlayed)
