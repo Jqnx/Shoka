@@ -107,6 +107,55 @@ func TestAudioCoverJobUsesChosenImage(t *testing.T) {
 	}
 }
 
+func TestAudioCoverFallsBackWhenImportedURLFails(t *testing.T) {
+	t.Parallel()
+
+	fx := newAudioCoverFixture(t)
+
+	// A port makes NormalizeDLsiteCoverURL reject the URL, so the download
+	// fails without a network call - the same fallback path a removed DLsite
+	// image takes.
+	if err := fx.queries.SetAudioCoverURL(t.Context(), sqlc.SetAudioCoverURLParams{
+		CoverUrl: "https://img.dlsite.jp:1/missing.jpg",
+		ID:       audioTestWorkID,
+	}); err != nil {
+		t.Fatalf("set imported cover url: %v", err)
+	}
+
+	handler := NewAudioCoverHandler(fx.processor, fx.queries, slog.New(slog.DiscardHandler))
+
+	if err := handler(t.Context(), newJob(t, JobTypeAudioCover, AudioCoverPayload{AudioID: audioTestWorkID})); err != nil {
+		t.Fatalf("run audio cover job: %v", err)
+	}
+
+	if cover := fx.processor.CachedAudioCover(audioTestWorkID); cover.Width != 64 {
+		t.Errorf("cover width = %d, want the local fallback's 64", cover.Width)
+	}
+}
+
+func TestAudioCoverDoesNotFailOnUnchangedBrokenImportedURL(t *testing.T) {
+	t.Parallel()
+
+	fx := newAudioCoverFixture(t)
+
+	if err := fx.queries.DeleteAudioImages(t.Context(), audioTestWorkID); err != nil {
+		t.Fatalf("delete images: %v", err)
+	}
+
+	if err := fx.queries.SetAudioCoverURL(t.Context(), sqlc.SetAudioCoverURLParams{
+		CoverUrl: "https://img.dlsite.jp:1/missing.jpg",
+		ID:       audioTestWorkID,
+	}); err != nil {
+		t.Fatalf("set imported cover url: %v", err)
+	}
+
+	handler := NewAudioCoverHandler(fx.processor, fx.queries, slog.New(slog.DiscardHandler))
+
+	if err := handler(t.Context(), newJob(t, JobTypeAudioCover, AudioCoverPayload{AudioID: audioTestWorkID})); err != nil {
+		t.Fatalf("run audio cover job: %v", err)
+	}
+}
+
 func TestAudioCoverCurrentDetectsChangedSelection(t *testing.T) {
 	t.Parallel()
 
@@ -117,7 +166,7 @@ func TestAudioCoverCurrentDetectsChangedSelection(t *testing.T) {
 		t.Fatalf("run audio cover job: %v", err)
 	}
 
-	current, err := audioCoverCurrent(t.Context(), fx.queries, audioTestWorkID, "001.png")
+	current, err := audioCoverCurrent(t.Context(), fx.queries, audioTestWorkID, "001.png", "")
 	if err != nil || !current {
 		t.Fatalf("rendered image 001.png reported current=%t err=%v, want true", current, err)
 	}
@@ -130,7 +179,7 @@ func TestAudioCoverCurrentDetectsChangedSelection(t *testing.T) {
 	}
 
 	// The render was made from 001.png while the row now names 002.png.
-	current, err = audioCoverCurrent(t.Context(), fx.queries, audioTestWorkID, "001.png")
+	current, err = audioCoverCurrent(t.Context(), fx.queries, audioTestWorkID, "001.png", "")
 	if err != nil {
 		t.Fatalf("recheck selection: %v", err)
 	}
@@ -144,7 +193,7 @@ func TestAudioCoverCurrentDetectsChangedSelection(t *testing.T) {
 		t.Fatalf("rerun audio cover job: %v", err)
 	}
 
-	if current, err := audioCoverCurrent(t.Context(), fx.queries, audioTestWorkID, "002.png"); err != nil || !current {
+	if current, err := audioCoverCurrent(t.Context(), fx.queries, audioTestWorkID, "002.png", ""); err != nil || !current {
 		t.Fatalf("rendered image 002.png reported current=%t err=%v, want true", current, err)
 	}
 

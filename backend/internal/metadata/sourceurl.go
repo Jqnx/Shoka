@@ -51,7 +51,7 @@ func SourceFromURL(raw string) (source string, ok bool) {
 		return "", false
 	}
 
-	if u.Scheme != "http" && u.Scheme != "https" {
+	if u.Scheme != httpScheme && u.Scheme != httpsScheme {
 		return "", false
 	}
 

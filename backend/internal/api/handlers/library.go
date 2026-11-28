@@ -23,6 +23,9 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+// libraryTypeAudio is the library type whose works are voice/audio folders.
+const libraryTypeAudio = "audio"
+
 // defaultLibrarySources seeds a newly created library's per-library
 // metadata source settings with the same defaults the app previously used
 // as global config.
@@ -34,6 +37,7 @@ var defaultLibrarySources = []struct {
 	{"filename", true},
 	{"e-hentai", false},
 	{"nhentai", false},
+	{"dlsite", false},
 }
 
 // LibraryHandler manages library CRUD, scans, covers, and per-library
@@ -199,7 +203,7 @@ func (h *LibraryHandler) CreateLibrary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.seedDefaultLibrarySources(r.Context(), lib.ID)
+	h.seedDefaultLibrarySources(r.Context(), lib.ID, lib.Type)
 
 	h.manager.OnLibraryChanged(lib)
 
@@ -237,7 +241,7 @@ func parseDefaultAudioFolder(w http.ResponseWriter, raw *string, current sqlc.Li
 	}
 
 	folder := strings.TrimSpace(*raw)
-	if current.Type != "audio" && folder != "" {
+	if current.Type != libraryTypeAudio && folder != "" {
 		response.BadRequest(w, "default_audio_folder is only valid for audio libraries")
 
 		return "", false

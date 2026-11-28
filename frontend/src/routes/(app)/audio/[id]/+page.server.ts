@@ -115,6 +115,8 @@ export const actions: Actions = {
 		const releaseDate = String(form.get('release_date') ?? '');
 		const language = String(form.get('language') ?? '');
 		const circle = String(form.get('circle') ?? '');
+		const coverUrl = form.get('cover_url');
+		const dlsiteUrl = form.get('dlsite_url');
 
 		// Every array is a full replacement; the sheet round-trips the current
 		// lists, so an emptied picker genuinely clears that relation.
@@ -128,7 +130,12 @@ export const actions: Actions = {
 				circle: circle || null,
 				artists: form.getAll('artists').map(String),
 				tags: form.getAll('tags').map(String),
-				voice_actors: form.getAll('voice_actors').map(String)
+				voice_actors: form.getAll('voice_actors').map(String),
+				// Omitted means "leave the cover alone"; the field exists only
+				// when the picked DLsite cover is checked.
+				...(coverUrl !== null ? { cover_url: String(coverUrl) } : {}),
+				// Present only after picking a DLsite search result.
+				...(dlsiteUrl !== null ? { dlsite_url: String(dlsiteUrl) } : {})
 			})
 		});
 

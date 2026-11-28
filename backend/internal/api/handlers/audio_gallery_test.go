@@ -40,6 +40,8 @@ CREATE TABLE audio (
     release_date DATETIME,
     language TEXT,
     cover_index INTEGER NOT NULL DEFAULT 0,
+    cover_url TEXT NOT NULL DEFAULT '',
+    dlsite_url TEXT NOT NULL DEFAULT '',
     created_at DATETIME NOT NULL DEFAULT (datetime('now')),
     updated_at DATETIME NOT NULL DEFAULT (datetime('now'))
 );
@@ -166,7 +168,7 @@ func newAudioGalleryHandler(t *testing.T) audioGalleryFixture {
 	queue := jobs.NewQueue(queries, logger)
 
 	return audioGalleryFixture{
-		handler:     NewAudioHandler(queries, db, processor, cache, queue, broadcaster, logger),
+		handler:     NewAudioHandler(queries, db, processor, cache, queue, broadcaster, nil, logger),
 		db:          db,
 		processor:   processor,
 		folder:      folder,

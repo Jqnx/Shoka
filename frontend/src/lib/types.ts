@@ -236,6 +236,20 @@ export type AudioImage = {
 	name: string;
 };
 
+// POST /api/audio/{id}/metadata/dlsite/{product_id}: the fields a manual
+// DLsite search prefills into the Edit audio sheet. Nothing is saved until the
+// sheet's Save submits cover_url with the rest of the form.
+export type AudioMetadataPreview = {
+	product_id: string;
+	title: string;
+	release_date: string | null;
+	circle: string | null;
+	tags: string[];
+	voice_actors: string[];
+	cover_url: string | null;
+	store_url: string | null;
+};
+
 export type Audio = {
 	id: string;
 	title: string;
@@ -244,6 +258,10 @@ export type Audio = {
 	release_date: string | null;
 	language: string | null;
 	circle: string | null;
+	/** RJ/VJ/BJ product code, or "" when the folder and title have none. */
+	dlsite_id: string;
+	/** DLsite product page, or "" when it is not known. */
+	dlsite_url: string;
 	artists: string[];
 	tags: string[];
 	voice_actors: string[];
@@ -268,7 +286,14 @@ export type Audio = {
 // cover_index is detail-only (the list's cover URL is versioned by mtime).
 export type AudioListItem = Omit<
 	Audio,
-	'artists' | 'tags' | 'voice_actors' | 'tracks' | 'images' | 'cover_index'
+	| 'artists'
+	| 'tags'
+	| 'voice_actors'
+	| 'tracks'
+	| 'images'
+	| 'cover_index'
+	| 'dlsite_id'
+	| 'dlsite_url'
 >;
 
 export type AudioListResponse = {

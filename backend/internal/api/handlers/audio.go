@@ -9,6 +9,7 @@ import (
 	"Shoka/internal/image"
 	"Shoka/internal/jobs"
 	"Shoka/internal/metadata"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -46,6 +47,7 @@ type AudioHandler struct {
 	cache       *image.Cache
 	queue       *jobs.Queue
 	broadcaster *events.ThumbnailBroadcaster
+	pipeline    *metadata.Pipeline
 	logger      *slog.Logger
 }
 
@@ -59,6 +61,7 @@ func NewAudioHandler(
 	cache *image.Cache,
 	queue *jobs.Queue,
 	broadcaster *events.ThumbnailBroadcaster,
+	pipeline *metadata.Pipeline,
 	log *slog.Logger,
 ) *AudioHandler {
 	return &AudioHandler{
@@ -68,6 +71,7 @@ func NewAudioHandler(
 		cache:       cache,
 		queue:       queue,
 		broadcaster: broadcaster,
+		pipeline:    pipeline,
 		logger:      log.With("handler", "audio"),
 	}
 }
@@ -111,22 +115,28 @@ type AudioListItem struct {
 
 // AudioResponse is the full representation of one audio work.
 type AudioResponse struct {
-	ID              string               `json:"id"`
-	Title           string               `json:"title"`
-	LibraryID       string               `json:"library_id"`
-	DurationSeconds int64                `json:"duration_seconds"`
-	ReleaseDate     *time.Time           `json:"release_date"`
-	Language        *string              `json:"language"`
-	Circle          *string              `json:"circle"`
-	Artists         []string             `json:"artists"`
-	Tags            []string             `json:"tags"`
-	VoiceActors     []string             `json:"voice_actors"`
-	Tracks          []AudioTrackResponse `json:"tracks"`
-	Images          []AudioImageResponse `json:"images"`
-	CoverReady      bool                 `json:"cover_ready"`
-	CoverUpdatedAt  *time.Time           `json:"cover_updated_at"`
-	CoverWidth      int                  `json:"cover_width"`
-	CoverHeight     int                  `json:"cover_height"`
+	ID              string     `json:"id"`
+	Title           string     `json:"title"`
+	LibraryID       string     `json:"library_id"`
+	DurationSeconds int64      `json:"duration_seconds"`
+	ReleaseDate     *time.Time `json:"release_date"`
+	Language        *string    `json:"language"`
+	Circle          *string    `json:"circle"`
+	// DLsiteID is the RJ/VJ/BJ product code derived from the work's folder
+	// name, or its title when the folder has none.
+	DLsiteID string `json:"dlsite_id"`
+	// DLsiteURL is the product page captured from DLsite, or the maniax page
+	// for an RJ work that has not been fetched yet.
+	DLsiteURL      string               `json:"dlsite_url"`
+	Artists        []string             `json:"artists"`
+	Tags           []string             `json:"tags"`
+	VoiceActors    []string             `json:"voice_actors"`
+	Tracks         []AudioTrackResponse `json:"tracks"`
+	Images         []AudioImageResponse `json:"images"`
+	CoverReady     bool                 `json:"cover_ready"`
+	CoverUpdatedAt *time.Time           `json:"cover_updated_at"`
+	CoverWidth     int                  `json:"cover_width"`
+	CoverHeight    int                  `json:"cover_height"`
 	// CoverIndex is the 0-based gallery image the cover is rendered from,
 	// clamped to the current image list (see image.AudioCoverIndex).
 	CoverIndex  int       `json:"cover_index"`
@@ -270,6 +280,8 @@ func (h *AudioHandler) audioResponseFor(ctx context.Context, audio sqlc.Audio, u
 		DurationSeconds: audio.DurationSeconds,
 		ReleaseDate:     audio.ReleaseDate,
 		Language:        audio.Language,
+		DLsiteID:        audioDlsiteID(audio),
+		DLsiteURL:       audioDlsiteURL(audio),
 		Artists:         rel.artists,
 		Tags:            rel.tags,
 		VoiceActors:     rel.voiceActors,
@@ -439,7 +451,7 @@ func (h *AudioHandler) applyAudioScope(w http.ResponseWriter, r *http.Request, f
 		return false
 	}
 
-	if lib.Type != "audio" || !scope.Allows(lib.ID) {
+	if lib.Type != libraryTypeAudio || !scope.Allows(lib.ID) {
 		response.NotFound(w, "library not found")
 		return false
 	}
@@ -570,12 +582,18 @@ type UpdateAudioRequest struct {
 	Artists     []string `json:"artists"`
 	Tags        []string `json:"tags"`
 	VoiceActors []string `json:"voice_actors"`
+	// CoverURL is optional: omitted leaves the cover alone, an empty string
+	// clears an imported DLsite cover, and an img.dlsite.jp URL imports it.
+	CoverURL *string `json:"cover_url"`
+	// DLsiteURL is optional: omitted leaves the stored product page alone, an
+	// empty string clears it, and a dlsite.com work URL stores it.
+	DLsiteURL *string `json:"dlsite_url"`
 }
 
 // UpdateAudio godoc
 //
 //	@Summary		Update an audio work's metadata
-//	@Description	Full replacement of the scalar metadata and every relation. This is a manual edit: there is no remote metadata source for audio.
+//	@Description	Full replacement of the scalar metadata and every relation. An optional cover_url imports a DLsite cover (empty clears one). Metadata is saved even when the cover download fails.
 //	@Tags			audio
 //	@Accept			json
 //	@Produce		json
@@ -625,11 +643,29 @@ func (h *AudioHandler) UpdateAudio(w http.ResponseWriter, r *http.Request) {
 		result.Circles = []string{*circle}
 	}
 
+	coverURL, cover, ok := h.prepareAudioCover(r.Context(), w, id, body.CoverURL)
+	if !ok {
+		return
+	}
+
+	dlsiteURL, setDlsiteURL, ok := prepareAudioDlsiteURL(w, body.DLsiteURL)
+	if !ok {
+		return
+	}
+
 	if err := metadata.ApplyAudioMetadata(r.Context(), h.queries, h.db, audio.ID, result); err != nil {
 		h.logger.Error("apply audio metadata failed", "id", id, "error", err)
 		response.InternalError(w, "failed to update audio")
 
 		return
+	}
+
+	if body.CoverURL != nil {
+		h.applyAudioCoverUpdate(r.Context(), audio.ID, coverURL, cover)
+	}
+
+	if setDlsiteURL {
+		h.storeAudioDlsiteURL(r.Context(), audio.ID, dlsiteURL)
 	}
 
 	updated, err := h.queries.GetAudioByID(r.Context(), audio.ID)
@@ -649,6 +685,120 @@ func (h *AudioHandler) UpdateAudio(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.JSON(w, http.StatusOK, resp)
+}
+
+// prepareAudioCover validates and downloads an optional imported cover. A nil
+// or empty URL skips the download; an invalid URL writes a 400 and reports
+// ok=false. A download failure only logs: the metadata edit still applies.
+func (h *AudioHandler) prepareAudioCover(
+	ctx context.Context,
+	w http.ResponseWriter,
+	id string,
+	raw *string,
+) (coverURL string, cover []byte, ok bool) {
+	if raw == nil {
+		return "", nil, true
+	}
+
+	trimmed := strings.TrimSpace(*raw)
+	if trimmed == "" {
+		return "", nil, true
+	}
+
+	normalized, valid := metadata.NormalizeDLsiteCoverURL(trimmed)
+	if !valid {
+		response.BadRequest(w, "invalid cover URL")
+		return "", nil, false
+	}
+
+	data, err := metadata.DownloadDLsiteCover(ctx, normalized)
+	if err != nil {
+		h.logger.Warn("download audio cover failed, keeping existing cover",
+			"id", id, "url", normalized, "error", err)
+
+		return normalized, nil, true
+	}
+
+	return normalized, data, true
+}
+
+func (h *AudioHandler) storeAudioDlsiteURL(ctx context.Context, audioID, storeURL string) {
+	if err := h.queries.SetAudioDlsiteURL(ctx, sqlc.SetAudioDlsiteURLParams{
+		DlsiteUrl: storeURL,
+		ID:        audioID,
+	}); err != nil {
+		h.logger.Warn("store audio DLsite URL failed", "id", audioID, "error", err)
+	}
+}
+
+// prepareAudioDlsiteURL validates an optional product-page update. A nil
+// pointer means "leave it alone"; an empty string clears it.
+func prepareAudioDlsiteURL(w http.ResponseWriter, raw *string) (storeURL string, set, ok bool) {
+	if raw == nil {
+		return "", false, true
+	}
+
+	trimmed := strings.TrimSpace(*raw)
+	if trimmed == "" {
+		return "", true, true
+	}
+
+	normalized, valid := metadata.NormalizeDLsiteStoreURL(trimmed)
+	if !valid {
+		response.BadRequest(w, "invalid DLsite URL")
+		return "", false, false
+	}
+
+	return normalized, true, true
+}
+
+// applyAudioCoverUpdate stores or clears an imported cover after the metadata
+// write. Failures are logged rather than returned: the metadata is already
+// saved, and the next scan's stale-cover check can rebuild the render.
+func (h *AudioHandler) applyAudioCoverUpdate(ctx context.Context, audioID, coverURL string, cover []byte) {
+	if coverURL == "" {
+		if err := h.queries.SetAudioCoverURL(ctx, sqlc.SetAudioCoverURLParams{ID: audioID}); err != nil {
+			h.logger.Warn("clear imported audio cover failed", "id", audioID, "error", err)
+
+			return
+		}
+
+		h.enqueueAudioCover(ctx, audioID)
+
+		return
+	}
+
+	if len(cover) == 0 || h.processor == nil {
+		return
+	}
+
+	if err := h.processor.GenerateAudioCover(ctx, audioID, bytes.NewReader(cover)); err != nil {
+		h.logger.Warn("render imported audio cover failed", "id", audioID, "error", err)
+
+		return
+	}
+
+	if err := h.queries.SetAudioCoverURL(ctx, sqlc.SetAudioCoverURLParams{
+		CoverUrl: coverURL,
+		ID:       audioID,
+	}); err != nil {
+		_ = h.processor.EvictAll(image.AudioCacheKey(audioID))
+		h.logger.Warn("store imported audio cover url failed", "id", audioID, "error", err)
+
+		return
+	}
+
+	h.enqueueAudioCover(ctx, audioID)
+}
+
+func (h *AudioHandler) enqueueAudioCover(ctx context.Context, audioID string) {
+	if h.queue == nil {
+		return
+	}
+
+	if err := h.queue.Enqueue(ctx, jobs.JobTypeAudioCover, jobs.AudioCoverPayload{AudioID: audioID}); err != nil {
+		h.logger.Warn("enqueue audio cover failed", "id", audioID, "error", err)
+	}
 }
 
 // parseAudioReleaseDate parses the optional "YYYY-MM-DD" release date,

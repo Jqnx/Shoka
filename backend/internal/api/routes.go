@@ -68,7 +68,7 @@ func (s *Server) newAPIHandlers() apiHandlers {
 		parody:         handlers.NewParodyHandler(s.Queries, s.Log, s.Processor),
 		circle:         handlers.NewCircleHandler(s.Queries, s.DB, s.Log, s.Processor),
 		artist:         handlers.NewArtistHandler(s.Queries, s.DB, s.Log, s.Processor),
-		audio:          handlers.NewAudioHandler(s.Queries, s.DB, s.Processor, s.Cache, s.Queue, s.Thumbnails, s.Log),
+		audio:          handlers.NewAudioHandler(s.Queries, s.DB, s.Processor, s.Cache, s.Queue, s.Thumbnails, s.Pipeline, s.Log),
 		voiceActor:     handlers.NewVoiceActorHandler(s.Queries, s.Log),
 		favorite:       handlers.NewFavoriteHandler(s.Queries, s.Log),
 		readerSettings: handlers.NewReaderSettingsHandler(s.Queries, s.Log),
@@ -202,6 +202,9 @@ func mountAudioRoutes(r chi.Router, h apiHandlers) {
 	r.Route("/api/audio/{id}", func(r chi.Router) {
 		r.Get("/", h.audio.GetAudio)
 		r.With(requirePermission(auth.AudioUpdate)).Patch("/", h.audio.UpdateAudio)
+		r.With(requirePermission(auth.MetadataApply)).Post("/metadata/dlsite", h.audio.FetchDLsiteMetadata)
+		r.With(requirePermission(auth.MetadataFetch)).Get("/metadata/dlsite/search", h.audio.SearchDLsiteMetadata)
+		r.With(requirePermission(auth.MetadataFetch)).Post("/metadata/dlsite/{product_id}", h.audio.PreviewDLsiteProduct)
 		r.Get("/cover", h.audio.GetCover)
 		r.With(requirePermission(auth.AudioCover)).Put("/cover", h.audio.SetCover)
 		r.Get("/favorite-images", h.audio.GetFavoriteImageIndices)

@@ -3232,7 +3232,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Full replacement of the scalar metadata and every relation. This is a manual edit: there is no remote metadata source for audio.",
+                "description": "Full replacement of the scalar metadata and every relation. An optional cover_url imports a DLsite cover (empty clears one). Metadata is saved even when the cover download fails.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3712,6 +3712,181 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "type": "file"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/audio/{id}/metadata/dlsite": {
+            "post": {
+                "description": "Resolves the work by its RJ/VJ/BJ product code, or searches DLsite by title when the work has no code, then applies the best match. A DLsite cover is imported when available.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "audio"
+                ],
+                "summary": "Fetch and apply DLsite metadata to an audio work",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Audio ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AudioResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/audio/{id}/metadata/dlsite/search": {
+            "get": {
+                "description": "Returns lightweight candidates for manual selection. A query containing an RJ/VJ/BJ code resolves that product directly.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "audio"
+                ],
+                "summary": "Search DLsite audio works",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Audio ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Search query (defaults to the work's title)",
+                        "name": "q",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/metadata.SearchResult"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/audio/{id}/metadata/dlsite/{product_id}": {
+            "post": {
+                "description": "Returns the fields needed to prefill the Edit audio sheet without applying anything.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "audio"
+                ],
+                "summary": "Preview one DLsite product",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Audio ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "DLsite product code (RJ/VJ/BJ + digits)",
+                        "name": "product_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AudioMetadataPreview"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
                         }
                     },
                     "404": {
@@ -5457,6 +5632,41 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.AudioMetadataPreview": {
+            "type": "object",
+            "properties": {
+                "circle": {
+                    "type": "string"
+                },
+                "cover_url": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "release_date": {
+                    "type": "string"
+                },
+                "store_url": {
+                    "type": "string"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "title": {
+                    "type": "string"
+                },
+                "voice_actors": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "handlers.AudioResponse": {
             "type": "object",
             "properties": {
@@ -5484,6 +5694,14 @@ const docTemplate = `{
                 },
                 "cover_width": {
                     "type": "integer"
+                },
+                "dlsite_id": {
+                    "description": "DLsiteID is the RJ/VJ/BJ product code derived from the work's folder\nname, or its title when the folder has none.",
+                    "type": "string"
+                },
+                "dlsite_url": {
+                    "description": "DLsiteURL is the product page captured from DLsite, or the maniax page\nfor an RJ work that has not been fetched yet.",
+                    "type": "string"
                 },
                 "duration_seconds": {
                     "type": "integer"
@@ -6463,6 +6681,14 @@ const docTemplate = `{
                 "circle": {
                     "type": "string"
                 },
+                "cover_url": {
+                    "description": "CoverURL is optional: omitted leaves the cover alone, an empty string\nclears an imported DLsite cover, and an img.dlsite.jp URL imports it.",
+                    "type": "string"
+                },
+                "dlsite_url": {
+                    "description": "DLsiteURL is optional: omitted leaves the stored product page alone, an\nempty string clears it, and a dlsite.com work URL stores it.",
+                    "type": "string"
+                },
                 "language": {
                     "type": "string"
                 },
@@ -6647,6 +6873,9 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "cover_url": {
+                    "type": "string"
+                },
                 "language": {
                     "type": "string"
                 },
@@ -6676,6 +6905,13 @@ const docTemplate = `{
                 },
                 "urls": {
                     "description": "URLs are the archive's source links (nhentai/e-hentai galleries,\nComicInfo \u003cWeb\u003e, hand-pasted). Unlike every other slice here they\nunion across pipeline sources rather than first-wins — see merge().",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "voice_actors": {
+                    "description": "VoiceActors and CoverURL are populated by audio-capable sources\n(DLsite); ApplyMetadata ignores them for archives.",
                     "type": "array",
                     "items": {
                         "type": "string"

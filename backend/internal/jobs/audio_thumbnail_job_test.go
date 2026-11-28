@@ -43,7 +43,9 @@ CREATE TABLE audio (
     language TEXT,
     created_at DATETIME NOT NULL DEFAULT (datetime('now')),
     updated_at DATETIME NOT NULL DEFAULT (datetime('now')),
-    cover_index INTEGER NOT NULL DEFAULT 0
+    cover_index INTEGER NOT NULL DEFAULT 0,
+    cover_url TEXT NOT NULL DEFAULT '',
+    dlsite_url TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE audio_image (

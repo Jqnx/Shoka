@@ -63,6 +63,17 @@ export const METADATA_SOURCE_INFO: Record<string, SourceInfo> = {
 		local: false,
 		icon: Globe,
 		color: 'bg-rose-600'
+	},
+	dlsite: {
+		label: 'DLsite',
+		help: {
+			text: 'Matches voice works by their RJ/VJ/BJ product code.',
+			href: 'https://www.dlsite.com'
+		},
+		fields: [],
+		local: false,
+		icon: Globe,
+		color: 'bg-teal-600'
 	}
 };
 
