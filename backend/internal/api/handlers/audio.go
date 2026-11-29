@@ -361,7 +361,7 @@ func (h *AudioHandler) GetAudios(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items, err := h.audioListItems(ctx, rows, f.UserID)
+	items, err := buildAudioListItems(ctx, h.queries, h.processor, f.UserID, rows)
 	if err != nil {
 		h.logger.Error("enrich audio list failed", "error", err)
 		response.InternalError(w, "failed to list audio")
@@ -419,6 +419,22 @@ func audioFilterFromRequest(r *http.Request, page, limit int) database.AudioFilt
 	}
 }
 
+// scopeAudioFilter is the audio counterpart of scopeArchiveFilter.
+func scopeAudioFilter(scope auth.LibraryScope, f *database.AudioFilter) bool {
+	if f.LibraryID != "" {
+		return scope.Allows(f.LibraryID)
+	}
+
+	if !scope.Unrestricted() {
+		f.LibraryIDs = scope.IDs
+		if f.LibraryIDs == nil {
+			f.LibraryIDs = []string{}
+		}
+	}
+
+	return true
+}
+
 // applyAudioScope narrows f to the caller's library access, writing the
 // failure response and returning false when it cannot.
 func (h *AudioHandler) applyAudioScope(w http.ResponseWriter, r *http.Request, f *database.AudioFilter) bool {
@@ -426,15 +442,7 @@ func (h *AudioHandler) applyAudioScope(w http.ResponseWriter, r *http.Request, f
 	scope := auth.LibraryScopeFromContext(ctx)
 
 	if f.LibraryID == "" {
-		if scope.Unrestricted() {
-			return true
-		}
-
-		f.LibraryIDs = scope.IDs
-		if f.LibraryIDs == nil {
-			f.LibraryIDs = []string{}
-		}
-
+		scopeAudioFilter(scope, f)
 		return true
 	}
 
@@ -459,9 +467,16 @@ func (h *AudioHandler) applyAudioScope(w http.ResponseWriter, r *http.Request, f
 	return true
 }
 
-// audioListItems attaches this user's favorite, played, and rating state and
-// cover readiness to a page of list rows.
-func (h *AudioHandler) audioListItems(ctx context.Context, rows []database.AudioListRow, userID string) ([]AudioListItem, error) {
+// buildAudioListItems attaches this user's favorite, played, and rating
+// state and cover readiness to a page of list rows. Package-level so
+// SearchHandler can build the same shape for its voice-work category.
+func buildAudioListItems(
+	ctx context.Context,
+	queries *sqlc.Queries,
+	processor *image.Processor,
+	userID string,
+	rows []database.AudioListRow,
+) ([]AudioListItem, error) {
 	favorited := make(map[string]bool)
 	played := make(map[string]bool)
 	completed := make(map[string]bool)
@@ -473,7 +488,7 @@ func (h *AudioHandler) audioListItems(ctx context.Context, rows []database.Audio
 			ids[i] = row.ID
 		}
 
-		favoritedIDs, err := h.queries.GetFavoritedAudioIDs(ctx, sqlc.GetFavoritedAudioIDsParams{
+		favoritedIDs, err := queries.GetFavoritedAudioIDs(ctx, sqlc.GetFavoritedAudioIDsParams{
 			Uid: userID,
 			Ids: ids,
 		})
@@ -485,7 +500,7 @@ func (h *AudioHandler) audioListItems(ctx context.Context, rows []database.Audio
 			favorited[id] = true
 		}
 
-		playStates, err := h.queries.GetAudioPlayStates(ctx, sqlc.GetAudioPlayStatesParams{
+		playStates, err := queries.GetAudioPlayStates(ctx, sqlc.GetAudioPlayStatesParams{
 			Uid: userID,
 			Ids: ids,
 		})
@@ -498,7 +513,7 @@ func (h *AudioHandler) audioListItems(ctx context.Context, rows []database.Audio
 			completed[state.AudioID] = state.Completed != 0
 		}
 
-		ratingRows, err := h.queries.GetAudioRatingsForIDs(ctx, sqlc.GetAudioRatingsForIDsParams{
+		ratingRows, err := queries.GetAudioRatingsForIDs(ctx, sqlc.GetAudioRatingsForIDsParams{
 			Uid: userID,
 			Ids: ids,
 		})
@@ -513,7 +528,7 @@ func (h *AudioHandler) audioListItems(ctx context.Context, rows []database.Audio
 
 	items := make([]AudioListItem, 0, len(rows))
 	for _, row := range rows {
-		cover := h.processor.CachedAudioCover(row.ID)
+		cover := processor.CachedAudioCover(row.ID)
 
 		item := AudioListItem{
 			ID:              row.ID,

@@ -369,12 +369,30 @@ func hasPHashParam(raw string) *bool {
 	return &v
 }
 
+// scopeArchiveFilter narrows f to the caller's library access. A nil
+// LibraryIDs means unrestricted; otherwise it is set to the allowed IDs
+// (empty means none). An explicit LibraryID is checked, not rewritten.
+func scopeArchiveFilter(scope auth.LibraryScope, f *database.ArchiveFilter) bool {
+	if f.LibraryID != "" {
+		return scope.Allows(f.LibraryID)
+	}
+
+	if !scope.Unrestricted() {
+		f.LibraryIDs = scope.IDs
+		if f.LibraryIDs == nil {
+			f.LibraryIDs = []string{}
+		}
+	}
+
+	return true
+}
+
 // GetArchives godoc
 //
 //	@Summary		List archives with pagination, filtering, and sorting
 //	@Tags			archives
 //	@Produce		json
-//	@Param			library_id	query		string		true	"Library ID to list archives from"
+//	@Param			library_id	query		string		false	"Only this library; omit to list every accessible library"
 //	@Param			q			query		string		false	"Full-text search over title, summary, artists, tags, parodies, circles, characters, category (substring match, min 3 characters - shorter values are ignored)"
 //	@Param			page		query		int		false	"Page number (1-based)"							default(1)
 //	@Param			limit		query		int		false	"Items per page"								default(24)
@@ -396,21 +414,10 @@ func (h *ArchiveHandler) GetArchives(w http.ResponseWriter, r *http.Request) {
 	userID := auth.UserIDFromContext(r.Context())
 	q := r.URL.Query()
 
-	libraryID := q.Get("library_id")
-	if libraryID == "" {
-		response.BadRequest(w, "library_id is required")
-		return
-	}
-
-	if !auth.LibraryScopeFromContext(r.Context()).Allows(libraryID) {
-		response.NotFound(w, "library not found")
-		return
-	}
-
 	page, limit := parsePagination(r, defaultArchiveLimit)
 
 	filter := database.ArchiveFilter{
-		LibraryID:  libraryID,
+		LibraryID:  q.Get("library_id"),
 		Query:      q.Get("q"),
 		Artists:    q["artist"],
 		Tags:       q["tag"],
@@ -425,6 +432,11 @@ func (h *ArchiveHandler) GetArchives(w http.ResponseWriter, r *http.Request) {
 		Limit:      int64(limit),
 		Offset:     int64((page - 1) * limit),
 		UserID:     userID,
+	}
+
+	if !scopeArchiveFilter(auth.LibraryScopeFromContext(r.Context()), &filter) {
+		response.NotFound(w, "library not found")
+		return
 	}
 
 	rows, total, err := database.ListArchives(r.Context(), h.db, filter)

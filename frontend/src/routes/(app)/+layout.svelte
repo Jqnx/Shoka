@@ -23,7 +23,7 @@
 			<Sidebar.Trigger class="-ms-1" />
 
 			<div class="flex flex-1 justify-center">
-				<SearchDialog libraries={data.libraries} />
+				<SearchDialog />
 			</div>
 
 			<div class="w-6" aria-hidden="true"></div>

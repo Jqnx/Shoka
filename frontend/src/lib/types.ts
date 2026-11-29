@@ -346,10 +346,17 @@ export type SearchArchiveResponse = {
 	total: number;
 };
 
+// GET /api/search - the voice-work category, same item shape as GET /api/audio.
+export type SearchAudioResponse = {
+	items: AudioListItem[];
+	total: number;
+};
+
 // GET /api/search - results grouped by category, each independently capped
 // (via the `limit` param) and separately counted via its own `total`.
 export type SearchResponse = {
 	archives: SearchArchiveResponse;
+	audio: SearchAudioResponse;
 	artists: SearchEntityResponse;
 	circles: SearchEntityResponse;
 	tags: SearchEntityResponse;

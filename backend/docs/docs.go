@@ -793,10 +793,9 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Library ID to list archives from",
+                        "description": "Only this library; omit to list every accessible library",
                         "name": "library_id",
-                        "in": "query",
-                        "required": true
+                        "in": "query"
                     },
                     {
                         "type": "string",
@@ -4928,21 +4927,20 @@ const docTemplate = `{
         },
         "/api/search": {
             "get": {
-                "description": "Substring match (min 3 characters - shorter values return every category empty) over each category's name, scoped to a single library for the archives category. Artist/tag/parody/circle/character are global entities (not library-scoped), so those four categories search the whole install. Each category is independently capped at ` + "`" + `limit` + "`" + ` and separately counted via its ` + "`" + `total` + "`" + `, for a \"N more\" affordance per category.",
+                "description": "Substring match (min 3 characters - shorter values return every category empty) over each category's name. Archives and voice works span every library the caller may access unless ` + "`" + `library_id` + "`" + ` is given, in which case both are scoped to it. Artist/tag/parody/circle/character are global entities (not library-scoped), so those five categories search the whole install. Each category is independently capped at ` + "`" + `limit` + "`" + ` and separately counted via its ` + "`" + `total` + "`" + `, for a \"N more\" affordance per category.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "search"
                 ],
-                "summary": "Search across archives, artists, tags, parodies, circles and characters",
+                "summary": "Search across archives, voice works, artists, tags, parodies, circles and characters",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Library ID to scope the archive category to",
+                        "description": "Restrict archive and voice-work results to this library; omit to search every accessible library",
                         "name": "library_id",
-                        "in": "query",
-                        "required": true
+                        "in": "query"
                     },
                     {
                         "type": "string",
@@ -4964,12 +4962,6 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/handlers.SearchResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.Error"
                         }
                     },
                     "404": {
@@ -6464,6 +6456,20 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.SearchAudioResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.AudioListItem"
+                    }
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
         "handlers.SearchEntityResponse": {
             "type": "object",
             "properties": {
@@ -6500,6 +6506,9 @@ const docTemplate = `{
                 },
                 "artists": {
                     "$ref": "#/definitions/handlers.SearchEntityResponse"
+                },
+                "audio": {
+                    "$ref": "#/definitions/handlers.SearchAudioResponse"
                 },
                 "characters": {
                     "$ref": "#/definitions/handlers.SearchEntityResponse"
