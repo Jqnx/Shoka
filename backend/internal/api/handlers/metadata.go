@@ -111,7 +111,7 @@ func (h *MetadataHandler) FetchMetadata(w http.ResponseWriter, r *http.Request) 
 //	@Tags			metadata
 //	@Produce		json
 //	@Param			id		path		string	true	"Archive ID"
-//	@Param			source	path		string	true	"Source name (e.g. e-hentai, nhentai, comicinfo.xml)"
+//	@Param			source	path		string	true	"Source name (e.g. e-hentai, nhentai, comicinfo, nhentai-meta)"
 //	@Success		200		{object}	metadata.Result
 //	@Failure		403		{object}	response.Error
 //	@Failure		404		{object}	response.Error

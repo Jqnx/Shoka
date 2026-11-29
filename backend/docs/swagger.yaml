@@ -321,7 +321,7 @@ definitions:
       source:
         description: |-
           Source optionally pins the fetch to one named metadata source
-          (comicinfo, filename, e-hentai, nhentai). Omit it to run the normal
+          (comicinfo, nhentai-meta, filename, e-hentai, nhentai). Omit it to run the normal
           priority-ordered pipeline.
         type: string
     type: object
@@ -1464,7 +1464,8 @@ paths:
         name: id
         required: true
         type: string
-      - description: Source name (e.g. nhentai, e-hentai, comicinfo, filename)
+      - description: Source name (e.g. nhentai, e-hentai, comicinfo, nhentai-meta,
+          filename)
         in: path
         name: source
         required: true
@@ -1500,7 +1501,8 @@ paths:
       consumes:
       - application/json
       description: Stores the order remote sources run in for this library. Local
-        sources (ComicInfo, filename) always run first and are rejected here.
+        sources (ComicInfo, nHentai meta.json, filename) always run first and are
+        rejected here.
       parameters:
       - description: Library ID
         in: path
@@ -2094,7 +2096,7 @@ paths:
         name: id
         required: true
         type: string
-      - description: Source name (e.g. e-hentai, nhentai, comicinfo.xml)
+      - description: Source name (e.g. e-hentai, nhentai, comicinfo, nhentai-meta)
         in: path
         name: source
         required: true

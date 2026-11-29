@@ -34,6 +34,7 @@ var defaultLibrarySources = []struct {
 	Enabled bool
 }{
 	{"comicinfo", true},
+	{"nhentai-meta", true},
 	{"filename", true},
 	{"e-hentai", false},
 	{"nhentai", false},
@@ -607,7 +608,7 @@ type UpdateLibrarySourceRequest struct {
 //	@Tags			admin
 //	@Accept			json
 //	@Param			id		path		string						true	"Library ID"
-//	@Param			source	path		string						true	"Source name (e.g. nhentai, e-hentai, comicinfo, filename)"
+//	@Param			source	path		string						true	"Source name (e.g. nhentai, e-hentai, comicinfo, nhentai-meta, filename)"
 //	@Param			body	body	UpdateLibrarySourceRequest	true	"Source settings"
 //	@Success		200	{object}	LibrarySourceResponse
 //	@Failure		403	{object}	response.Error

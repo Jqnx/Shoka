@@ -90,6 +90,7 @@ func run(cfg *config.Config, log *slog.Logger) error {
 		log,
 		queries,
 		sources.NewComicInfoSource(),
+		sources.NewNHentaiMetaSource(),
 		sources.NewFilenameSource(),
 		sources.NewDLsiteSource(),
 		sources.NewEHentaiSource(),

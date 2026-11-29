@@ -82,7 +82,7 @@ type ReorderLibrarySourcesRequest struct {
 // ReorderLibrarySources godoc
 //
 //	@Summary		Reorder a library's remote metadata sources
-//	@Description	Stores the order remote sources run in for this library. Local sources (ComicInfo, filename) always run first and are rejected here.
+//	@Description	Stores the order remote sources run in for this library. Local sources (ComicInfo, nHentai meta.json, filename) always run first and are rejected here.
 //	@Tags			admin
 //	@Accept			json
 //	@Param			id		path	string							true	"Library ID"

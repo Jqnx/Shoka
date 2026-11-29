@@ -152,8 +152,11 @@ func (h *LibraryHandler) insertLibrary(w http.ResponseWriter, r *http.Request, p
 func (h *LibraryHandler) seedDefaultLibrarySources(ctx context.Context, libraryID, libraryType string) {
 	for _, src := range defaultLibrarySources {
 		enabled := src.Enabled
-		if src.Name == "dlsite" && libraryType == libraryTypeAudio {
+		switch {
+		case src.Name == "dlsite" && libraryType == libraryTypeAudio:
 			enabled = true
+		case src.Name == "nhentai-meta" && libraryType == libraryTypeAudio:
+			enabled = false
 		}
 
 		if _, err := h.queries.UpsertLibrarySource(ctx, sqlc.UpsertLibrarySourceParams{

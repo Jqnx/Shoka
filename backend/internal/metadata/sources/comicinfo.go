@@ -1,6 +1,6 @@
 // Package sources provides the metadata providers Shoka scrapes or parses to
-// enrich a library entry: local parsers (ComicInfo.xml, filename heuristics)
-// and remote gallery APIs (nhentai, e-hentai).
+// enrich a library entry: local parsers (ComicInfo.xml, nHentai meta.json,
+// filename heuristics) and remote gallery APIs (nhentai, e-hentai).
 package sources
 
 import (
