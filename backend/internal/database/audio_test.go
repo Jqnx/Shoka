@@ -371,3 +371,43 @@ func TestUpdateAudioCoverIndexKeepsMetadata(t *testing.T) {
 		t.Errorf("updated_at moved from %s to %s", before.UpdatedAt, after.UpdatedAt)
 	}
 }
+
+func TestListAudioLibraryIDs(t *testing.T) {
+	t.Parallel()
+
+	db := newAudioListDB(t)
+
+	if _, err := db.ExecContext(t.Context(), `
+		INSERT INTO library (id, name, path, type) VALUES ('lib2', 'Audio Two', '/audio2', 'audio');
+		INSERT INTO audio (id, library_id, title, folder_path, mod_time, created_at, updated_at) VALUES
+			('au4', 'lib2', 'Delta', '/audio2/au4', '2026-01-01', '2026-01-01', '2026-01-01');
+	`); err != nil {
+		t.Fatalf("insert second library: %v", err)
+	}
+
+	rows, total, err := ListAudio(t.Context(), db, AudioFilter{
+		LibraryIDs: []string{libraryTwo},
+		Limit:      10,
+		UserID:     audioListUser,
+	})
+	if err != nil {
+		t.Fatalf("ListAudio: %v", err)
+	}
+
+	if len(rows) != 1 || rows[0].ID != "au4" || total != 1 {
+		t.Fatalf("rows = %v, total = %d, want [au4], 1", rows, total)
+	}
+
+	rows, total, err = ListAudio(t.Context(), db, AudioFilter{
+		LibraryIDs: []string{},
+		Limit:      10,
+		UserID:     audioListUser,
+	})
+	if err != nil {
+		t.Fatalf("ListAudio empty ids: %v", err)
+	}
+
+	if len(rows) != 0 || total != 0 {
+		t.Fatalf("rows = %v, total = %d, want none", rows, total)
+	}
+}

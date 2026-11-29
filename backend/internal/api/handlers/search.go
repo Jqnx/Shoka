@@ -66,10 +66,17 @@ type SearchArchiveResponse struct {
 	Total int64             `json:"total"`
 }
 
+// SearchAudioResponse is the voice-work category of a search result.
+type SearchAudioResponse struct {
+	Items []AudioListItem `json:"items"`
+	Total int64           `json:"total"`
+}
+
 // SearchResponse groups results by category, each independently capped and
 // counted - see SearchHandler.Search.
 type SearchResponse struct {
 	Archives   SearchArchiveResponse `json:"archives"`
+	Audio      SearchAudioResponse   `json:"audio"`
 	Artists    SearchEntityResponse  `json:"artists"`
 	Circles    SearchEntityResponse  `json:"circles"`
 	Tags       SearchEntityResponse  `json:"tags"`
@@ -83,6 +90,7 @@ type SearchResponse struct {
 func emptySearchResponse() SearchResponse {
 	return SearchResponse{
 		Archives:   SearchArchiveResponse{Items: []ArchiveResponse{}},
+		Audio:      SearchAudioResponse{Items: []AudioListItem{}},
 		Artists:    SearchEntityResponse{Items: []SearchEntityResult{}},
 		Circles:    SearchEntityResponse{Items: []SearchEntityResult{}},
 		Tags:       SearchEntityResponse{Items: []SearchEntityResult{}},
@@ -102,15 +110,14 @@ func toSearchEntityResponse(items []database.EntitySearchResult, total int64) Se
 
 // Search godoc
 //
-//	@Summary		Search across archives, artists, tags, parodies, circles and characters
-//	@Description	Substring match (min 3 characters - shorter values return every category empty) over each category's name, scoped to a single library for the archives category. Artist/tag/parody/circle/character are global entities (not library-scoped), so those four categories search the whole install. Each category is independently capped at `limit` and separately counted via its `total`, for a "N more" affordance per category.
+//	@Summary		Search across archives, voice works, artists, tags, parodies, circles and characters
+//	@Description	Substring match (min 3 characters - shorter values return every category empty) over each category's name. Archives and voice works span every library the caller may access unless `library_id` is given, in which case both are scoped to it. Artist/tag/parody/circle/character are global entities (not library-scoped), so those five categories search the whole install. Each category is independently capped at `limit` and separately counted via its `total`, for a "N more" affordance per category.
 //	@Tags			search
 //	@Produce		json
-//	@Param			library_id	query		string	true	"Library ID to scope the archive category to"
+//	@Param			library_id	query		string	false	"Restrict archive and voice-work results to this library; omit to search every accessible library"
 //	@Param			q			query		string	true	"Search query (substring match, min 3 characters)"
 //	@Param			limit		query		int		false	"Max results per category"	default(5)
 //	@Success		200	{object}	SearchResponse
-//	@Failure		400	{object}	response.Error
 //	@Failure		404	{object}	response.Error
 //	@Failure		500	{object}	response.Error
 //	@Router			/api/search [get]
@@ -119,33 +126,38 @@ func (h *SearchHandler) Search(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
 	libraryID := q.Get("library_id")
-	if libraryID == "" {
-		response.BadRequest(w, "library_id is required")
-		return
-	}
-
-	if !auth.LibraryScopeFromContext(r.Context()).Allows(libraryID) {
-		response.NotFound(w, "library not found")
-		return
-	}
 
 	limit := searchLimit(r)
 
 	query := strings.TrimSpace(q.Get("q"))
-	if utf8.RuneCountInString(query) < searchMinQueryRunes {
-		response.JSON(w, http.StatusOK, emptySearchResponse())
-		return
-	}
-
 	ctx := r.Context()
+	scope := auth.LibraryScopeFromContext(ctx)
 
-	rows, archiveTotal, err := database.ListArchives(ctx, h.db, database.ArchiveFilter{
+	archiveFilter := database.ArchiveFilter{
 		LibraryID: libraryID,
 		Query:     query,
 		Limit:     int64(limit),
 		Offset:    0,
 		UserID:    userID,
-	})
+	}
+	audioFilter := database.AudioFilter{
+		LibraryID: libraryID,
+		Query:     query,
+		Limit:     int64(limit),
+		UserID:    userID,
+	}
+
+	if !scopeArchiveFilter(scope, &archiveFilter) || !scopeAudioFilter(scope, &audioFilter) {
+		response.NotFound(w, "library not found")
+		return
+	}
+
+	if utf8.RuneCountInString(query) < searchMinQueryRunes {
+		response.JSON(w, http.StatusOK, emptySearchResponse())
+		return
+	}
+
+	rows, archiveTotal, err := database.ListArchives(ctx, h.db, archiveFilter)
 	if err != nil {
 		h.logger.Error("search archives failed", "error", err)
 		response.InternalError(w, "failed to search archives")
@@ -157,6 +169,22 @@ func (h *SearchHandler) Search(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.logger.Error("build archive search responses failed", "error", err)
 		response.InternalError(w, "failed to search archives")
+
+		return
+	}
+
+	audioRows, audioTotal, err := database.ListAudio(ctx, h.db, audioFilter)
+	if err != nil {
+		h.logger.Error("search audio failed", "error", err)
+		response.InternalError(w, "failed to search audio")
+
+		return
+	}
+
+	audioItems, err := buildAudioListItems(ctx, h.queries, h.processor, userID, audioRows)
+	if err != nil {
+		h.logger.Error("build audio search responses failed", "error", err)
+		response.InternalError(w, "failed to search audio")
 
 		return
 	}
@@ -177,6 +205,7 @@ func (h *SearchHandler) Search(w http.ResponseWriter, r *http.Request) {
 
 	response.JSON(w, http.StatusOK, SearchResponse{
 		Archives:   SearchArchiveResponse{Items: archiveItems, Total: archiveTotal},
+		Audio:      SearchAudioResponse{Items: audioItems, Total: audioTotal},
 		Artists:    entities["artist"],
 		Circles:    entities["circle"],
 		Tags:       entities["tag"],

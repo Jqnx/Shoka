@@ -14,7 +14,10 @@ import (
 // listing archives. Zero values mean the corresponding condition is not
 // applied; HasPHash is tri-state.
 type ArchiveFilter struct {
-	LibraryID  string
+	LibraryID string
+	// LibraryIDs is tri-state: nil is unrestricted, a non-nil empty slice
+	// restricts to nothing. Ignored when LibraryID is set.
+	LibraryIDs []string
 	Query      string
 	Artists    []string
 	Tags       []string
@@ -123,10 +126,24 @@ func buildWhere(f ArchiveFilter) (string, []any) {
 
 	sb.WriteString("WHERE 1=1 ")
 
-	// library scoping is mandatory: the app has no unified cross-library view.
-	sb.WriteString("AND archive.library_id = ? ")
+	switch {
+	case f.LibraryID != "":
+		sb.WriteString("AND archive.library_id = ? ")
 
-	args = append(args, f.LibraryID)
+		args = append(args, f.LibraryID)
+	case f.LibraryIDs != nil:
+		if len(f.LibraryIDs) == 0 {
+			sb.WriteString("AND 1=0 ")
+		} else {
+			sb.WriteString("AND archive.library_id IN (")
+			sb.WriteString(strings.TrimSuffix(strings.Repeat("?,", len(f.LibraryIDs)), ","))
+			sb.WriteString(") ")
+
+			for _, id := range f.LibraryIDs {
+				args = append(args, id)
+			}
+		}
+	}
 
 	addRelationFilterNames(&sb, &args, "archive_artist", "artist", "artist_id", f.Artists)
 	addRelationFilterNames(&sb, &args, "archive_tag", "tag", "tag_id", f.Tags)
