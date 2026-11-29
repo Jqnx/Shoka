@@ -177,7 +177,7 @@ func (h *ArchiveHandler) BulkUpdateProgress(w http.ResponseWriter, r *http.Reque
 type BulkMetadataRequest struct {
 	IDs []string `json:"ids"`
 	// Source optionally pins the fetch to one named metadata source
-	// (comicinfo, filename, e-hentai, nhentai). Omit it to run the normal
+	// (comicinfo, nhentai-meta, filename, e-hentai, nhentai). Omit it to run the normal
 	// priority-ordered pipeline.
 	Source string `json:"source"`
 }

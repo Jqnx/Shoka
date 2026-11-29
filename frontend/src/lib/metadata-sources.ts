@@ -1,4 +1,4 @@
-import { FileCode, Globe, Regex } from '@lucide/svelte';
+import { FileBraces, FileCode, Globe, Regex } from '@lucide/svelte';
 import type { Component } from 'svelte';
 
 /** Extra per-source config fields a library source's settings form should expose. */
@@ -28,8 +28,9 @@ export type SourceInfo = {
 /**
  * Display metadata for Shoka's known metadata sources, mirroring what each
  * Source implementation in the backend (internal/metadata/sources) actually
- * reads off SourceSettings: ComicInfo uses none of it, filename uses only
- * the blocklists, e-hentai uses only cookies, nhentai uses only an API key.
+ * reads off SourceSettings: ComicInfo and nHentai meta.json use none of it,
+ * filename uses only the blocklists, e-hentai uses only cookies, nhentai uses
+ * only an API key.
  */
 export const METADATA_SOURCE_INFO: Record<string, SourceInfo> = {
 	comicinfo: {
@@ -38,6 +39,13 @@ export const METADATA_SOURCE_INFO: Record<string, SourceInfo> = {
 		local: true,
 		icon: FileCode,
 		color: 'bg-sky-600'
+	},
+	'nhentai-meta': {
+		label: 'nHentai meta.json',
+		fields: [],
+		local: true,
+		icon: FileBraces,
+		color: 'bg-rose-600'
 	},
 	filename: {
 		label: 'Filename',

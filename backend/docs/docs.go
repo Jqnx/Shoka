@@ -498,7 +498,7 @@ const docTemplate = `{
         },
         "/api/admin/libraries/{id}/sources/order": {
             "put": {
-                "description": "Stores the order remote sources run in for this library. Local sources (ComicInfo, filename) always run first and are rejected here.",
+                "description": "Stores the order remote sources run in for this library. Local sources (ComicInfo, nHentai meta.json, filename) always run first and are rejected here.",
                 "consumes": [
                     "application/json"
                 ],
@@ -568,7 +568,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Source name (e.g. nhentai, e-hentai, comicinfo, filename)",
+                        "description": "Source name (e.g. nhentai, e-hentai, comicinfo, nhentai-meta, filename)",
                         "name": "source",
                         "in": "path",
                         "required": true
@@ -1757,7 +1757,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Source name (e.g. e-hentai, nhentai, comicinfo.xml)",
+                        "description": "Source name (e.g. e-hentai, nhentai, comicinfo, nhentai-meta)",
                         "name": "source",
                         "in": "path",
                         "required": true
@@ -5793,7 +5793,7 @@ const docTemplate = `{
                     }
                 },
                 "source": {
-                    "description": "Source optionally pins the fetch to one named metadata source\n(comicinfo, filename, e-hentai, nhentai). Omit it to run the normal\npriority-ordered pipeline.",
+                    "description": "Source optionally pins the fetch to one named metadata source\n(comicinfo, nhentai-meta, filename, e-hentai, nhentai). Omit it to run the normal\npriority-ordered pipeline.",
                     "type": "string"
                 }
             }

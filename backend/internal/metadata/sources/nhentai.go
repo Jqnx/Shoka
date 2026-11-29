@@ -253,11 +253,11 @@ func (s *NHentaiSource) fetchGallery(ctx context.Context, id int, apiKey string)
 		return nil, fmt.Errorf("decode gallery response: %w", err)
 	}
 
-	return s.toResult(&gallery), nil
+	return nhentaiResult(&gallery), nil
 }
 
-// toResult converts nhentaiGalleryDetail to metadata.Result.
-func (s *NHentaiSource) toResult(g *nhentaiGalleryDetail) *metadata.Result {
+// nhentaiResult converts nhentaiGalleryDetail to metadata.Result.
+func nhentaiResult(g *nhentaiGalleryDetail) *metadata.Result {
 	result := &metadata.Result{}
 
 	if title := preferredTitle(g.Title); title != "" {
