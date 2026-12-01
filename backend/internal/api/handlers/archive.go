@@ -127,6 +127,11 @@ type ArchiveListResponse struct {
 	Limit int               `json:"limit"`
 }
 
+// RandomItemResponse is the single id returned by the shuffle endpoints.
+type RandomItemResponse struct {
+	ID string `json:"id"`
+}
+
 // SortOptionResponse is one selectable sort field offered to clients.
 type SortOptionResponse struct {
 	Value       string `json:"value"`
@@ -387,6 +392,28 @@ func scopeArchiveFilter(scope auth.LibraryScope, f *database.ArchiveFilter) bool
 	return true
 }
 
+// archiveFilterFromRequest reads the archive list query parameters into an
+// ArchiveFilter; Limit/Offset are set by the caller.
+func archiveFilterFromRequest(r *http.Request) database.ArchiveFilter {
+	q := r.URL.Query()
+
+	return database.ArchiveFilter{
+		LibraryID:  q.Get("library_id"),
+		Query:      q.Get("q"),
+		Artists:    q["artist"],
+		Tags:       q["tag"],
+		Characters: q["character"],
+		Parodies:   q["parody"],
+		Circles:    q["circle"],
+		Language:   q.Get("language"),
+		Category:   q.Get("category"),
+		HasPHash:   hasPHashParam(q.Get("has_phash")),
+		Rating:     int(ratingFilterParam(q.Get("rating"))),
+		Sort:       q.Get("sort"),
+		UserID:     auth.UserIDFromContext(r.Context()),
+	}
+}
+
 // GetArchives godoc
 //
 //	@Summary		List archives with pagination, filtering, and sorting
@@ -412,27 +439,12 @@ func scopeArchiveFilter(scope auth.LibraryScope, f *database.ArchiveFilter) bool
 //	@Router			/api/archives [get]
 func (h *ArchiveHandler) GetArchives(w http.ResponseWriter, r *http.Request) {
 	userID := auth.UserIDFromContext(r.Context())
-	q := r.URL.Query()
 
 	page, limit := parsePagination(r, defaultArchiveLimit)
 
-	filter := database.ArchiveFilter{
-		LibraryID:  q.Get("library_id"),
-		Query:      q.Get("q"),
-		Artists:    q["artist"],
-		Tags:       q["tag"],
-		Characters: q["character"],
-		Parodies:   q["parody"],
-		Circles:    q["circle"],
-		Language:   q.Get("language"),
-		Category:   q.Get("category"),
-		HasPHash:   hasPHashParam(q.Get("has_phash")),
-		Rating:     int(ratingFilterParam(q.Get("rating"))),
-		Sort:       q.Get("sort"),
-		Limit:      int64(limit),
-		Offset:     int64((page - 1) * limit),
-		UserID:     userID,
-	}
+	filter := archiveFilterFromRequest(r)
+	filter.Limit = int64(limit)
+	filter.Offset = int64((page - 1) * limit)
 
 	if !scopeArchiveFilter(auth.LibraryScopeFromContext(r.Context()), &filter) {
 		response.NotFound(w, "library not found")
@@ -461,6 +473,51 @@ func (h *ArchiveHandler) GetArchives(w http.ResponseWriter, r *http.Request) {
 		Page:  page,
 		Limit: limit,
 	})
+}
+
+// GetRandomArchive godoc
+//
+//	@Summary		Pick a random archive from the filtered set
+//	@Description	Returns the id of one archive matching the same filters as GET /api/archives (minus page/limit/sort). Spans every library the caller may access unless library_id is given.
+//	@Tags			archives
+//	@Produce		json
+//	@Param			library_id	query		string		false	"Only this library; omit to list every accessible library"
+//	@Param			q			query		string		false	"Full-text search over title, summary, artists, tags, parodies, circles, characters, category (substring match, min 3 characters - shorter values are ignored)"
+//	@Param			artist		query		[]string	false	"Filter by artist name(s); archive must have all"
+//	@Param			tag			query		[]string	false	"Filter by tag name(s); archive must have all"
+//	@Param			character	query		[]string	false	"Filter by character name(s); archive must have all"
+//	@Param			parody		query		[]string	false	"Filter by parody name(s); archive must have all"
+//	@Param			circle		query		[]string	false	"Filter by circle/group name(s); archive must have all"
+//	@Param			language	query		string		false	"Filter by language code (e.g. en, ja)"
+//	@Param			category	query		string		false	"Filter by category"
+//	@Param			has_phash	query		bool		false	"Filter by whether the archive has been perceptually hashed (for duplicate detection). Omit to include both."
+//	@Param			rating		query		int			false	"Filter to archives the current user rated this many stars (1-5)"
+//	@Success		200	{object}	RandomItemResponse
+//	@Failure		404	{object}	response.Error
+//	@Failure		500	{object}	response.Error
+//	@Router			/api/archives/random [get]
+func (h *ArchiveHandler) GetRandomArchive(w http.ResponseWriter, r *http.Request) {
+	filter := archiveFilterFromRequest(r)
+
+	if !scopeArchiveFilter(auth.LibraryScopeFromContext(r.Context()), &filter) {
+		response.NotFound(w, "library not found")
+		return
+	}
+
+	id, err := database.RandomArchive(r.Context(), h.db, filter)
+	if errors.Is(err, sql.ErrNoRows) {
+		response.NotFound(w, "no archives match the current filters")
+		return
+	}
+
+	if err != nil {
+		h.logger.Error("random archive failed", "error", err)
+		response.InternalError(w, "failed to pick a random archive")
+
+		return
+	}
+
+	response.JSON(w, http.StatusOK, RandomItemResponse{ID: id})
 }
 
 // GetRecentlyRead godoc

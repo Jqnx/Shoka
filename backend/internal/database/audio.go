@@ -221,6 +221,22 @@ func ListAudio(ctx context.Context, db *sql.DB, f AudioFilter) ([]AudioListRow, 
 	return items, total, rows.Err()
 }
 
+// RandomAudio returns the id of one audio work matching f, chosen uniformly.
+// Sort/Limit/Offset are ignored. Returns sql.ErrNoRows when nothing matches.
+func RandomAudio(ctx context.Context, db *sql.DB, f AudioFilter) (string, error) {
+	whereSQL, whereArgs := buildAudioWhere(f)
+
+	query := "SELECT audio.id FROM audio JOIN library ON library.id = audio.library_id " +
+		whereSQL + " ORDER BY RANDOM() LIMIT 1"
+
+	var id string
+	if err := db.QueryRowContext(ctx, query, whereArgs...).Scan(&id); err != nil {
+		return "", fmt.Errorf("random audio: %w", err)
+	}
+
+	return id, nil
+}
+
 // GetBulkAudioMetadata returns each audio work's current relation names,
 // keyed by id, for the merge in a bulk edit. Every requested id is present.
 func GetBulkAudioMetadata(ctx context.Context, db *sql.DB, audioIDs []string) (map[string]*metadata.AudioResult, error) {

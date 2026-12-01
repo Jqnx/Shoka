@@ -2,6 +2,7 @@ package database
 
 import (
 	"database/sql"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -221,5 +222,26 @@ func TestListArchivesAcrossLibraries(t *testing.T) {
 				t.Fatalf("total = %d, want %d", total, len(tc.want))
 			}
 		})
+	}
+}
+
+func TestRandomArchive(t *testing.T) {
+	t.Parallel()
+
+	db := newArchiveListDB(t)
+
+	id, err := RandomArchive(t.Context(), db, ArchiveFilter{Query: "Shared needle"})
+	if err != nil {
+		t.Fatalf("RandomArchive: %v", err)
+	}
+
+	if id != "a1" {
+		t.Fatalf("id = %q, want a1", id)
+	}
+
+	// a2 matches the query but lives in lib2, so the lib1 filter leaves no row.
+	_, err = RandomArchive(t.Context(), db, ArchiveFilter{LibraryID: "lib1", Query: "Other needle"})
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("err = %v, want sql.ErrNoRows", err)
 	}
 }

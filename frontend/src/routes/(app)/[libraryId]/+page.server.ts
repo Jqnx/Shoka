@@ -1,4 +1,4 @@
-import { error, fail } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { errorMessage } from '$lib/server/api';
 import { guard } from '$lib/server/guard';
@@ -58,6 +58,19 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 		for (const artist of filters.artist) audioParams.append('artist', artist);
 		for (const circle of filters.circle) audioParams.append('circle', circle);
 		for (const voiceActor of filters.voice_actor) audioParams.append('voice_actor', voiceActor);
+
+		if (url.searchParams.has('shuffle')) {
+			const randomParams = new URLSearchParams(audioParams);
+			randomParams.delete('page');
+			randomParams.delete('limit');
+
+			const res = await fetch(`/api/audio/random?${randomParams}`);
+			if (res.status === 404) error(404, 'No works match the current filters');
+			if (!res.ok) error(500, 'Failed to pick a random work');
+
+			const { id }: { id: string } = await res.json();
+			redirect(303, `/audio/${id}`);
+		}
 
 		const [res, artistsRes, tagsRes, circlesRes, voiceActorsRes, languagesRes, sortOptionsRes] =
 			await Promise.all([
@@ -139,6 +152,24 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 	for (const parody of filters.parody) archiveParams.append('parody', parody);
 	for (const circle of filters.circle) archiveParams.append('circle', circle);
 	for (const artist of filters.artist) archiveParams.append('artist', artist);
+
+	if (url.searchParams.has('shuffle')) {
+		const randomParams = new URLSearchParams(archiveParams);
+		randomParams.delete('page');
+		randomParams.delete('limit');
+
+		const res = await fetch(`/api/archives/random?${randomParams}`);
+		if (res.status === 404) error(404, 'No archives match the current filters');
+		if (!res.ok) error(500, 'Failed to pick a random archive');
+
+		const { id }: { id: string } = await res.json();
+
+		const fromParams = new URLSearchParams(url.searchParams);
+		fromParams.delete('shuffle');
+		const fromQuery = fromParams.toString();
+		const from = fromQuery ? `${url.pathname}?${fromQuery}` : url.pathname;
+		redirect(303, `/a/${id}?from=${encodeURIComponent(from)}`);
+	}
 
 	const [
 		archivesRes,
