@@ -749,6 +749,11 @@ definitions:
       last_read:
         type: string
     type: object
+  handlers.RandomItemResponse:
+    properties:
+      id:
+        type: string
+    type: object
   handlers.ReaderSettingsResponse:
     properties:
       background:
@@ -2787,6 +2792,92 @@ paths:
       summary: List all languages
       tags:
       - archives
+  /api/archives/random:
+    get:
+      description: Returns the id of one archive matching the same filters as GET
+        /api/archives (minus page/limit/sort). Spans every library the caller may
+        access unless library_id is given.
+      parameters:
+      - description: Only this library; omit to list every accessible library
+        in: query
+        name: library_id
+        type: string
+      - description: Full-text search over title, summary, artists, tags, parodies,
+          circles, characters, category (substring match, min 3 characters - shorter
+          values are ignored)
+        in: query
+        name: q
+        type: string
+      - collectionFormat: csv
+        description: Filter by artist name(s); archive must have all
+        in: query
+        items:
+          type: string
+        name: artist
+        type: array
+      - collectionFormat: csv
+        description: Filter by tag name(s); archive must have all
+        in: query
+        items:
+          type: string
+        name: tag
+        type: array
+      - collectionFormat: csv
+        description: Filter by character name(s); archive must have all
+        in: query
+        items:
+          type: string
+        name: character
+        type: array
+      - collectionFormat: csv
+        description: Filter by parody name(s); archive must have all
+        in: query
+        items:
+          type: string
+        name: parody
+        type: array
+      - collectionFormat: csv
+        description: Filter by circle/group name(s); archive must have all
+        in: query
+        items:
+          type: string
+        name: circle
+        type: array
+      - description: Filter by language code (e.g. en, ja)
+        in: query
+        name: language
+        type: string
+      - description: Filter by category
+        in: query
+        name: category
+        type: string
+      - description: Filter by whether the archive has been perceptually hashed (for
+          duplicate detection). Omit to include both.
+        in: query
+        name: has_phash
+        type: boolean
+      - description: Filter to archives the current user rated this many stars (1-5)
+        in: query
+        name: rating
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.RandomItemResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Pick a random archive from the filtered set
+      tags:
+      - archives
   /api/archives/recently-read:
     get:
       description: Returns archives with reading progress for the current user, most
@@ -4075,6 +4166,66 @@ paths:
           schema:
             $ref: '#/definitions/response.Error'
       summary: Mark audio works finished or unplayed in bulk
+      tags:
+      - audio
+  /api/audio/random:
+    get:
+      description: Returns the id of one work matching the same filters as GET /api/audio
+        (minus page/limit/sort). Spans every library the caller may access unless
+        library_id is given.
+      parameters:
+      - description: Only this audio library
+        in: query
+        name: library_id
+        type: string
+      - description: Title/artist/tag/circle/voice actor search (3+ characters)
+        in: query
+        name: q
+        type: string
+      - description: Only works the current user has favorited
+        in: query
+        name: favorites
+        type: boolean
+      - description: Only works the current user has started or finished
+        in: query
+        name: played
+        type: boolean
+      - description: Only works the current user rated this many stars (1-5)
+        in: query
+        name: rating
+        type: integer
+      - description: Filter by tag name (repeatable)
+        in: query
+        name: tag
+        type: string
+      - description: Filter by artist name (repeatable)
+        in: query
+        name: artist
+        type: string
+      - description: Filter by circle name (repeatable)
+        in: query
+        name: circle
+        type: string
+      - description: Filter by voice actor name (repeatable)
+        in: query
+        name: voice_actor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.RandomItemResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Pick a random audio work from the filtered set
       tags:
       - audio
   /api/audio/sort-options:

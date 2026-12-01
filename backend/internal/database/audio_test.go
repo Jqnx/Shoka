@@ -3,6 +3,7 @@ package database
 import (
 	"Shoka/internal/database/sqlc"
 	"database/sql"
+	"errors"
 	"slices"
 	"testing"
 
@@ -409,5 +410,25 @@ func TestListAudioLibraryIDs(t *testing.T) {
 
 	if len(rows) != 0 || total != 0 {
 		t.Fatalf("rows = %v, total = %d, want none", rows, total)
+	}
+}
+
+func TestRandomAudio(t *testing.T) {
+	t.Parallel()
+
+	db := newAudioListDB(t)
+
+	id, err := RandomAudio(t.Context(), db, AudioFilter{PlayedOnly: true, UserID: "user2"})
+	if err != nil {
+		t.Fatalf("RandomAudio: %v", err)
+	}
+
+	if id != "au2" {
+		t.Fatalf("id = %q, want au2", id)
+	}
+
+	_, err = RandomAudio(t.Context(), db, AudioFilter{PlayedOnly: true, UserID: "nobody"})
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("err = %v, want sql.ErrNoRows", err)
 	}
 }

@@ -377,6 +377,49 @@ func (h *AudioHandler) GetAudios(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// GetRandomAudio godoc
+//
+//	@Summary		Pick a random audio work from the filtered set
+//	@Description	Returns the id of one work matching the same filters as GET /api/audio (minus page/limit/sort). Spans every library the caller may access unless library_id is given.
+//	@Tags			audio
+//	@Produce		json
+//	@Param			library_id	query		string	false	"Only this audio library"
+//	@Param			q			query		string	false	"Title/artist/tag/circle/voice actor search (3+ characters)"
+//	@Param			favorites	query		bool	false	"Only works the current user has favorited"
+//	@Param			played		query		bool	false	"Only works the current user has started or finished"
+//	@Param			rating		query		int		false	"Only works the current user rated this many stars (1-5)"
+//	@Param			tag			query		string	false	"Filter by tag name (repeatable)"
+//	@Param			artist		query		string	false	"Filter by artist name (repeatable)"
+//	@Param			circle		query		string	false	"Filter by circle name (repeatable)"
+//	@Param			voice_actor	query		string	false	"Filter by voice actor name (repeatable)"
+//	@Success		200	{object}	RandomItemResponse
+//	@Failure		404	{object}	response.Error
+//	@Failure		500	{object}	response.Error
+//	@Router			/api/audio/random [get]
+func (h *AudioHandler) GetRandomAudio(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	f := audioFilterFromRequest(r, 1, 1)
+
+	if !h.applyAudioScope(w, r, &f) {
+		return
+	}
+
+	id, err := database.RandomAudio(ctx, h.db, f)
+	if errors.Is(err, sql.ErrNoRows) {
+		response.NotFound(w, "no works match the current filters")
+		return
+	}
+
+	if err != nil {
+		h.logger.Error("random audio failed", "error", err)
+		response.InternalError(w, "failed to pick a random work")
+
+		return
+	}
+
+	response.JSON(w, http.StatusOK, RandomItemResponse{ID: id})
+}
+
 // GetAudioSortOptions godoc
 //
 //	@Summary		List audio sort options

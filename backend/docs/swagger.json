@@ -1170,6 +1170,126 @@
                 }
             }
         },
+        "/api/archives/random": {
+            "get": {
+                "description": "Returns the id of one archive matching the same filters as GET /api/archives (minus page/limit/sort). Spans every library the caller may access unless library_id is given.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "archives"
+                ],
+                "summary": "Pick a random archive from the filtered set",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Only this library; omit to list every accessible library",
+                        "name": "library_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Full-text search over title, summary, artists, tags, parodies, circles, characters, category (substring match, min 3 characters - shorter values are ignored)",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
+                        "description": "Filter by artist name(s); archive must have all",
+                        "name": "artist",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
+                        "description": "Filter by tag name(s); archive must have all",
+                        "name": "tag",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
+                        "description": "Filter by character name(s); archive must have all",
+                        "name": "character",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
+                        "description": "Filter by parody name(s); archive must have all",
+                        "name": "parody",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
+                        "description": "Filter by circle/group name(s); archive must have all",
+                        "name": "circle",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by language code (e.g. en, ja)",
+                        "name": "language",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by category",
+                        "name": "category",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Filter by whether the archive has been perceptually hashed (for duplicate detection). Omit to include both.",
+                        "name": "has_phash",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Filter to archives the current user rated this many stars (1-5)",
+                        "name": "rating",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.RandomItemResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
         "/api/archives/recently-read": {
             "get": {
                 "description": "Returns archives with reading progress for the current user, most recently read first. Spans every library the caller may access (all of them for an admin); archives in ungranted libraries are omitted.",
@@ -3149,6 +3269,94 @@
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/audio/random": {
+            "get": {
+                "description": "Returns the id of one work matching the same filters as GET /api/audio (minus page/limit/sort). Spans every library the caller may access unless library_id is given.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "audio"
+                ],
+                "summary": "Pick a random audio work from the filtered set",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Only this audio library",
+                        "name": "library_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Title/artist/tag/circle/voice actor search (3+ characters)",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only works the current user has favorited",
+                        "name": "favorites",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only works the current user has started or finished",
+                        "name": "played",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Only works the current user rated this many stars (1-5)",
+                        "name": "rating",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by tag name (repeatable)",
+                        "name": "tag",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by artist name (repeatable)",
+                        "name": "artist",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by circle name (repeatable)",
+                        "name": "circle",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by voice actor name (repeatable)",
+                        "name": "voice_actor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.RandomItemResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.Error"
                         }
@@ -6395,6 +6603,14 @@
                     "type": "integer"
                 },
                 "last_read": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.RandomItemResponse": {
+            "type": "object",
+            "properties": {
+                "id": {
                     "type": "string"
                 }
             }
