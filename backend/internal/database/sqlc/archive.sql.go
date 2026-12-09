@@ -506,29 +506,6 @@ func (q *Queries) GetArchiveList(ctx context.Context, arg GetArchiveListParams) 
 	return items, nil
 }
 
-const getArchiveShuffle = `-- name: GetArchiveShuffle :one
-;
-
-select id
-from archive
-where library_id = ?
-limit ?
-offset ?
-`
-
-type GetArchiveShuffleParams struct {
-	LibraryID string `json:"library_id"`
-	Limit     int64  `json:"limit"`
-	Offset    int64  `json:"offset"`
-}
-
-func (q *Queries) GetArchiveShuffle(ctx context.Context, arg GetArchiveShuffleParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, getArchiveShuffle, arg.LibraryID, arg.Limit, arg.Offset)
-	var id string
-	err := row.Scan(&id)
-	return id, err
-}
-
 const getArchivesByIDs = `-- name: GetArchivesByIDs :many
 ;
 

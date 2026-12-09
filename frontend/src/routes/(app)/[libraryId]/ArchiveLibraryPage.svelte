@@ -16,7 +16,8 @@
 		Ellipsis,
 		Check,
 		RotateCcw,
-		Sparkles
+		Sparkles,
+		Shuffle
 	} from '@lucide/svelte';
 	import { enhance } from '$app/forms';
 	import type { ActionResult } from '@sveltejs/kit';
@@ -33,6 +34,12 @@
 	let { data, form }: { data: ArchivePageData; form: ActionData } = $props();
 
 	const canEdit = $derived(can(page.data.user, { archive: ['update'] }));
+
+	const shuffleHref = $derived.by(() => {
+		const params = new URLSearchParams(page.url.searchParams);
+		params.set('shuffle', '1');
+		return resolve(`${page.url.pathname}?${params}`);
+	});
 	const canFetchMetadata = $derived(can(page.data.user, { metadata: ['fetch'] }));
 
 	let selectionMode = $state(false);
@@ -301,6 +308,19 @@
 						{/if}
 					</Button>
 				{:else}
+					{#if data.total > 0}
+						<Button
+							href={shuffleHref}
+							variant="outline"
+							size="sm"
+							class="h-8 gap-1.5"
+							aria-label="Shuffle"
+							data-sveltekit-preload-data="tap"
+						>
+							<Shuffle class="size-3.5" />
+						</Button>
+					{/if}
+
 					<Select.Root
 						type="single"
 						value={sortValue}

@@ -63,14 +63,6 @@ limit sqlc.arg('limit')
 offset sqlc.arg('offset')
 ;
 
--- name: GetArchiveShuffle :one
-select id
-from archive
-where library_id = ?
-limit ?
-offset ?
-;
-
 -- name: ArchiveExists :execresult
 select title
 from archive

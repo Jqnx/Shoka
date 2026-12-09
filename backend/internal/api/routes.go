@@ -124,6 +124,7 @@ func mountBrowseRoutes(r chi.Router, h apiHandlers) {
 	r.Get("/api/archives/sort-options", h.archive.GetArchiveSortOptions)
 	r.Get("/api/archives/categories", h.archive.GetCategories)
 	r.Get("/api/archives/languages", h.archive.GetLanguages)
+	r.Get("/api/archives/random", h.archive.GetRandomArchive)
 	r.Get("/api/archives/recently-read", h.archive.GetRecentlyRead)
 	r.Get("/api/archives/favorites", h.archive.GetFavorites)
 	r.Get("/api/favorites/pages", h.favorite.GetFavoritePages)
@@ -195,6 +196,7 @@ func mountEntityRoutes(r chi.Router, h apiHandlers) {
 func mountAudioRoutes(r chi.Router, h apiHandlers) {
 	r.Get("/api/audio", h.audio.GetAudios)
 	r.Get("/api/audio/sort-options", h.audio.GetAudioSortOptions)
+	r.Get("/api/audio/random", h.audio.GetRandomAudio)
 	r.Route("/api/audio/bulk", func(r chi.Router) {
 		r.With(requirePermission(auth.AudioUpdate)).Patch("/", h.audio.BulkUpdateAudios)
 		r.Put("/played", h.audio.BulkUpdateAudioPlayed)

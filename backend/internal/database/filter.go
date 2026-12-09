@@ -246,6 +246,21 @@ func ListArchives(ctx context.Context, db *sql.DB, f ArchiveFilter) ([]sqlc.GetA
 	return items, total, rows.Err()
 }
 
+// RandomArchive returns the id of one archive matching f, chosen uniformly.
+// Sort/Limit/Offset are ignored. Returns sql.ErrNoRows when nothing matches.
+func RandomArchive(ctx context.Context, db *sql.DB, f ArchiveFilter) (string, error) {
+	whereSQL, whereArgs := buildWhere(f)
+
+	query := "SELECT archive.id FROM archive " + whereSQL + " ORDER BY RANDOM() LIMIT 1"
+
+	var id string
+	if err := db.QueryRowContext(ctx, query, whereArgs...).Scan(&id); err != nil {
+		return "", fmt.Errorf("random archive: %w", err)
+	}
+
+	return id, nil
+}
+
 // getRelationNames fetches, for each owner in ids, the names of related rows
 // through a join table (e.g. archive_tag -> tag), grouped by owner ID. ownerCol
 // is the join table's owner column (archive_id, audio_id, …).

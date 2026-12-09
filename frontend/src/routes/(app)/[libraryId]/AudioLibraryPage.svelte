@@ -8,7 +8,15 @@
 	import BulkEditAudioDialog from '$lib/components/BulkEditAudioDialog.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
-	import { AudioLines, CheckSquare, Square, Ellipsis, Check, RotateCcw } from '@lucide/svelte';
+	import {
+		AudioLines,
+		CheckSquare,
+		Square,
+		Ellipsis,
+		Check,
+		RotateCcw,
+		Shuffle
+	} from '@lucide/svelte';
 	import { enhance } from '$app/forms';
 	import type { ActionResult } from '@sveltejs/kit';
 	import type { ActionData, PageData } from './$types';
@@ -24,6 +32,12 @@
 	let { data, form }: { data: AudioPageData; form: ActionData } = $props();
 
 	const canEdit = $derived(can(page.data.user, { audio: ['update'] }));
+
+	const shuffleHref = $derived.by(() => {
+		const params = new URLSearchParams(page.url.searchParams);
+		params.set('shuffle', '1');
+		return resolve(`${page.url.pathname}?${params}`);
+	});
 
 	let selectionMode = $state(false);
 	let bulkPending = $state(false);
@@ -198,6 +212,19 @@
 						{/if}
 					</Button>
 				{:else}
+					{#if data.total > 0}
+						<Button
+							href={shuffleHref}
+							variant="outline"
+							size="sm"
+							class="h-8 gap-1.5"
+							aria-label="Shuffle"
+							data-sveltekit-preload-data="tap"
+						>
+							<Shuffle class="size-3.5" />
+						</Button>
+					{/if}
+
 					<Select.Root
 						type="single"
 						value={sortValue}
