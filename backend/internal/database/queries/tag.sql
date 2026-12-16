@@ -27,6 +27,12 @@ from tag
 where name in (sqlc.slice('tags'))
 ;
 
+-- name: GetTagNames :many
+select name
+from tag
+order by id asc
+;
+
 -- name: EnsureTagExist :many
 insert into tag (name, count)
 select value, 0 from json_each(sqlc.arg('tags'))

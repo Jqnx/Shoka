@@ -57,6 +57,7 @@ type SourceSettings struct {
 	APIKey            string
 	MagazineBlocklist []string
 	MiscBlocklist     []string
+	Locale            string
 }
 
 // Source is the interface every metadata provider must implement.
@@ -159,6 +160,11 @@ func ApplyMetadata(ctx context.Context, queries *sqlc.Queries, db *sql.DB, archi
 		artists = resolved
 	}
 
+	tags, err := canonicalizeTagNames(ctx, qtx, result.Tags)
+	if err != nil {
+		return fmt.Errorf("canonicalize tags: %w", err)
+	}
+
 	// Relational fields. Checking != nil rather than len() > 0 is
 	// deliberate: it lets a caller clear a relation entirely by passing a
 	// non-nil empty slice (e.g. a manual edit removing all tags), while a
@@ -170,7 +176,7 @@ func ApplyMetadata(ctx context.Context, queries *sqlc.Queries, db *sql.DB, archi
 	}{
 		{artists, artistsRelation},
 		{result.Circles, circlesRelation},
-		{result.Tags, tagsRelation},
+		{tags, tagsRelation},
 		{result.Parodies, parodiesRelation},
 		{result.Characters, charactersRelation},
 	}

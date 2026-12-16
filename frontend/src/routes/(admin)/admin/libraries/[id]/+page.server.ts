@@ -87,6 +87,7 @@ export const actions: Actions = {
 		const apiKey = String(form.get('api_key') ?? '');
 		const magazineBlocklist = form.getAll('magazine_blocklist').map(String).filter(Boolean);
 		const miscBlocklist = form.getAll('misc_blocklist').map(String).filter(Boolean);
+		const locale = form.get('locale');
 
 		if (!source) {
 			return fail(400, { action: 'updateSource' as const, source, error: 'Missing source.' });
@@ -100,7 +101,8 @@ export const actions: Actions = {
 				cookies,
 				api_key: apiKey,
 				magazine_blocklist: magazineBlocklist,
-				misc_blocklist: miscBlocklist
+				misc_blocklist: miscBlocklist,
+				...(locale !== null ? { locale: String(locale) } : {})
 			})
 		});
 

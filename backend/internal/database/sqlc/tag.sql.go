@@ -786,6 +786,37 @@ func (q *Queries) GetTagList(ctx context.Context, arg GetTagListParams) ([]Tag, 
 	return items, nil
 }
 
+const getTagNames = `-- name: GetTagNames :many
+;
+
+select name
+from tag
+order by id asc
+`
+
+func (q *Queries) GetTagNames(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, getTagNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const incrementTagCount = `-- name: IncrementTagCount :exec
 ;
 

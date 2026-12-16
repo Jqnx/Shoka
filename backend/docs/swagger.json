@@ -6504,6 +6504,9 @@
                 "enabled": {
                     "type": "boolean"
                 },
+                "locale": {
+                    "type": "string"
+                },
                 "magazine_blocklist": {
                     "type": "array",
                     "items": {
@@ -6962,6 +6965,9 @@
                 },
                 "enabled": {
                     "type": "boolean"
+                },
+                "locale": {
+                    "type": "string"
                 },
                 "magazine_blocklist": {
                     "type": "array",

@@ -170,6 +170,13 @@ func ApplyAudioMetadata(ctx context.Context, queries *sqlc.Queries, db *sql.DB, 
 	result.Circles = normalizeNames(result.Circles)
 	result.VoiceActors = normalizeNames(result.VoiceActors)
 
+	canonicalTags, err := canonicalizeTagNames(ctx, qtx, result.Tags)
+	if err != nil {
+		return fmt.Errorf("canonicalize tags: %w", err)
+	}
+
+	result.Tags = canonicalTags
+
 	if len(result.Circles) > 1 {
 		result.Circles = result.Circles[:1]
 	}

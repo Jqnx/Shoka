@@ -267,6 +267,7 @@ type LibrarySource struct {
 	MagazineBlocklist string  `json:"magazine_blocklist"`
 	MiscBlocklist     string  `json:"misc_blocklist"`
 	Priority          *int64  `json:"priority"`
+	Locale            string  `json:"locale"`
 }
 
 type MaintenanceTask struct {

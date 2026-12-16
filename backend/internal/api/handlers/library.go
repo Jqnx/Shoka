@@ -529,6 +529,7 @@ type LibrarySourceResponse struct {
 	APIKey            string   `json:"api_key,omitempty"`
 	MagazineBlocklist []string `json:"magazine_blocklist"`
 	MiscBlocklist     []string `json:"misc_blocklist"`
+	Locale            string   `json:"locale"`
 	// Raw stored order value; null when the library has never been reordered.
 	// Deliberately present as a key (no omitempty) so clients can tell a
 	// missing value from an order of 0.
@@ -593,13 +594,15 @@ func (h *LibraryHandler) GetLibrarySources(w http.ResponseWriter, r *http.Reques
 // previously-saved API key — send an explicit value (empty string clears
 // cookies/api_key) to change it. For the blocklists, omit the key to leave
 // it unchanged, send an empty array to clear it, or send a full list to
-// replace it.
+// replace it. Locale, when present, must be one DLsite accepts; omit it to
+// leave the configured locale unchanged.
 type UpdateLibrarySourceRequest struct {
 	Enabled           *bool    `json:"enabled"`
 	Cookies           *string  `json:"cookies"`
 	APIKey            *string  `json:"api_key"`
 	MagazineBlocklist []string `json:"magazine_blocklist"`
 	MiscBlocklist     []string `json:"misc_blocklist"`
+	Locale            *string  `json:"locale"`
 }
 
 // UpdateLibrarySource godoc
@@ -625,6 +628,16 @@ func (h *LibraryHandler) UpdateLibrarySource(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	if body.Locale != nil {
+		locale := strings.TrimSpace(*body.Locale)
+		if !metadata.ValidDLsiteLocale(locale) {
+			response.BadRequest(w, "invalid locale")
+			return
+		}
+
+		body.Locale = &locale
+	}
+
 	existing, err := h.queries.GetLibrarySource(r.Context(), sqlc.GetLibrarySourceParams{
 		LibraryID: id,
 		Source:    source,
@@ -636,6 +649,11 @@ func (h *LibraryHandler) UpdateLibrarySource(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	locale := existing.Locale
+	if locale == "" {
+		locale = metadata.DLsiteDefaultLocale
+	}
+
 	params := sqlc.UpsertLibrarySourceParams{
 		LibraryID:         id,
 		Source:            source,
@@ -644,6 +662,7 @@ func (h *LibraryHandler) UpdateLibrarySource(w http.ResponseWriter, r *http.Requ
 		ApiKey:            existing.ApiKey,
 		MagazineBlocklist: orEmptyJSONList(existing.MagazineBlocklist),
 		MiscBlocklist:     orEmptyJSONList(existing.MiscBlocklist),
+		Locale:            locale,
 	}
 
 	applyLibrarySourceUpdate(&params, body)

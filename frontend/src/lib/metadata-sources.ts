@@ -2,7 +2,18 @@ import { FileBraces, FileCode, Globe, Regex } from '@lucide/svelte';
 import type { Component } from 'svelte';
 
 /** Extra per-source config fields a library source's settings form should expose. */
-export type SourceField = 'cookies' | 'api_key' | 'blocklists';
+export type SourceField = 'cookies' | 'api_key' | 'blocklists' | 'locale';
+
+/** Locales DLsite accepts; English is the default new and existing rows use. */
+export const DLSITE_LOCALES = [
+	{ value: 'en_US', label: 'English' },
+	{ value: 'ja_JP', label: '日本語' },
+	{ value: 'zh_CN', label: '简体中文' },
+	{ value: 'zh_TW', label: '繁體中文' },
+	{ value: 'ko_KR', label: '한국어' },
+	{ value: 'es_ES', label: 'Español' },
+	{ value: 'de_DE', label: 'Deutsch' }
+] as const;
 
 export type SourceInfo = {
 	label: string;
@@ -78,7 +89,7 @@ export const METADATA_SOURCE_INFO: Record<string, SourceInfo> = {
 			text: 'Matches voice works by their RJ/VJ/BJ product code.',
 			href: 'https://www.dlsite.com'
 		},
-		fields: [],
+		fields: ['locale'],
 		local: false,
 		icon: Globe,
 		color: 'bg-teal-600'
