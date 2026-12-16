@@ -31,8 +31,8 @@ type ImageConfig struct {
 }
 
 // MetadataConfig only holds infra-level settings shared by every library.
-// Per-source enablement/cookies/api keys/blocklists are per-library now —
-// see the library_source DB table and internal/metadata.SourceSettings.
+// Per-source settings are per-library now — see the library_source DB table
+// and internal/metadata.SourceSettings.
 type MetadataConfig struct {
 	Flaresolverr Flaresolverr `mapstructure:"flaresolverr"`
 }

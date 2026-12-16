@@ -282,8 +282,9 @@ export type Audio = {
 	updated_at: string;
 };
 
-// GET /api/audio list rows: the same scalars, without the per-work arrays.
-// cover_index is detail-only (the list's cover URL is versioned by mtime).
+// GET /api/audio list rows: the same scalars minus detail-only fields
+// (cover_index, dlsite_id, dlsite_url) and the per-work arrays. The list's
+// cover URL is versioned by mtime.
 export type AudioListItem = Omit<
 	Audio,
 	| 'artists'

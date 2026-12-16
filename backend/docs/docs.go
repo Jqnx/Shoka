@@ -6001,7 +6001,7 @@ const docTemplate = `{
                     }
                 },
                 "source": {
-                    "description": "Source optionally pins the fetch to one named metadata source\n(comicinfo, nhentai-meta, filename, e-hentai, nhentai). Omit it to run the normal\npriority-ordered pipeline.",
+                    "description": "Source optionally pins the fetch to one registered metadata source.\nOmit it to run the normal priority-ordered pipeline.",
                     "type": "string"
                 }
             }

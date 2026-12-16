@@ -141,12 +141,11 @@
 		<input type="hidden" name="source" value={source.source} />
 		<input type="hidden" name="enabled" value={String(enabled)} />
 		<!--
-			These mirror the settings-dialog fields but stay mounted even while
-			the dialog is closed, unlike the dialog's own inputs (which live in a
+			These mirror the settings-dialog fields but stay mounted while the
+			dialog is closed, unlike the dialog's own inputs (which live in a
 			portal that unmounts on close). The enabled-only toggle below submits
-			this form directly without opening the dialog - without these, that
-			submission would carry no cookies/api_key/blocklist values at all,
-			and the server would overwrite the stored ones with empty values.
+			this form directly without opening the dialog, so these hidden fields
+			are what keep stored settings from being overwritten with empty values.
 		-->
 		{#if info.fields.includes('cookies')}
 			<input type="hidden" name="cookies" value={cookies} />

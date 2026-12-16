@@ -164,7 +164,6 @@ func copyZipEntry(w *zip.Writer, f *zip.File) error {
 	return copyArchiveEntry(fw, rc, f.Name)
 }
 
-// Close() closes the zip file reader.
 func (z *zipArchive) Close() error {
 	return z.reader.Close()
 }

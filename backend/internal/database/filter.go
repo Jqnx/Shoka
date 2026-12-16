@@ -355,8 +355,8 @@ func GetBulkArchiveMetadata(ctx context.Context, db *sql.DB, ids []string) (map[
 // CanonicalNames maps lowercased name -> the spelling already stored in
 // table, for whichever of names already exist there.
 //
-// The entity name columns are case-sensitively unique, so "Big Breasts"
-// and "big breasts" can coexist as separate rows that then behave as
+// The entity name columns are case-sensitively unique, so names that
+// differ only by case can coexist as separate rows that then behave as
 // unrelated tags when filtering. Callers use this to snap incoming names
 // onto the spelling already in use before writing. table is always a
 // caller-supplied constant, never user input - same as getRelationNames

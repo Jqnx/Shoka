@@ -109,8 +109,8 @@ type SearchResult struct {
 type RemoteSource interface {
 	SearchableSource
 	// FetchByID fetches full metadata for a source-specific ID chosen by the
-	// user from search results. input carries the resolved SourceConfig for
-	// this source (cookies/API key) since fetching may need authentication.
+	// user from search results. input carries the resolved per-library source
+	// settings this source needs.
 	FetchByID(ctx context.Context, input Input, id string) (*Result, error)
 }
 
@@ -165,11 +165,6 @@ func ApplyMetadata(ctx context.Context, queries *sqlc.Queries, db *sql.DB, archi
 		return fmt.Errorf("canonicalize tags: %w", err)
 	}
 
-	// Relational fields. Checking != nil rather than len() > 0 is
-	// deliberate: it lets a caller clear a relation entirely by passing a
-	// non-nil empty slice (e.g. a manual edit removing all tags), while a
-	// nil slice (the zero value — what pipeline sources leave a field at
-	// when they have nothing to contribute) still means "don't touch this."
 	relations := []struct {
 		names []string
 		rel   relationSpec

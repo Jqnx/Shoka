@@ -82,7 +82,6 @@ func (r *rarArchive) Extract(page Page) (io.ReadCloser, error) {
 		}
 
 		if header.Name == page.Filename {
-			// wrap reader so closing it also closes the rar reader
 			return &rarPageReader{reader: reader, current: reader}, nil
 		}
 	}
@@ -145,7 +144,6 @@ func (r *rarArchive) WriteFile(name string, data []byte) error {
 	return nil
 }
 
-// Close() does nothing, only here to satisfy the Archive interface.
 func (r *rarArchive) Close() error { return nil }
 
 // rarPageReader wraps the rar reader so the caller can close it normally.
@@ -156,5 +154,4 @@ type rarPageReader struct {
 
 func (r *rarPageReader) Read(p []byte) (int, error) { return r.current.Read(p) }
 
-// Close() closes the RAR reader.
 func (r *rarPageReader) Close() error { return r.reader.Close() }
