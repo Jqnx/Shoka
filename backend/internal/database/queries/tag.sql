@@ -27,10 +27,9 @@ from tag
 where name in (sqlc.slice('tags'))
 ;
 
--- name: GetTagNamesByLowerNames :many
+-- name: GetTagNames :many
 select name
 from tag
-where lower(name) in (select value from json_each(sqlc.arg('tag_names')))
 order by id asc
 ;
 

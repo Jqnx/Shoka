@@ -786,17 +786,16 @@ func (q *Queries) GetTagList(ctx context.Context, arg GetTagListParams) ([]Tag, 
 	return items, nil
 }
 
-const getTagNamesByLowerNames = `-- name: GetTagNamesByLowerNames :many
+const getTagNames = `-- name: GetTagNames :many
 ;
 
 select name
 from tag
-where lower(name) in (select value from json_each(?1))
 order by id asc
 `
 
-func (q *Queries) GetTagNamesByLowerNames(ctx context.Context, tagNames interface{}) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, getTagNamesByLowerNames, tagNames)
+func (q *Queries) GetTagNames(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, getTagNames)
 	if err != nil {
 		return nil, err
 	}

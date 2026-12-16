@@ -170,23 +170,15 @@ func canonicalizeTagNames(ctx context.Context, q *sqlc.Queries, names []string) 
 		return deduped, nil
 	}
 
-	keys := make([]string, len(deduped))
-	for i, name := range deduped {
-		keys[i] = strings.ToLower(name)
-	}
-
-	keysJSON, err := json.Marshal(keys)
+	// SQLite's lower() only folds ASCII, so load the names and fold them with
+	// Go's Unicode-aware lower-casing instead. Rows are ordered by id asc, so
+	// the oldest existing spelling wins when several stored rows differ only
+	// by case.
+	rows, err := q.GetTagNames(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("marshal tag names: %w", err)
+		return nil, fmt.Errorf("get tag names: %w", err)
 	}
 
-	rows, err := q.GetTagNamesByLowerNames(ctx, string(keysJSON))
-	if err != nil {
-		return nil, fmt.Errorf("get tag names by lower names: %w", err)
-	}
-
-	// Rows are ordered by id asc, so the oldest existing spelling wins when
-	// several stored rows differ only by case.
 	canonical := make(map[string]string, len(rows))
 	for _, stored := range rows {
 		key := strings.ToLower(stored)

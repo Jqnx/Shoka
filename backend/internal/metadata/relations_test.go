@@ -45,7 +45,9 @@ func TestCanonicalizeTagNames(t *testing.T) {
 	ctx := context.Background()
 
 	if _, err := db.ExecContext(ctx, `
-		INSERT INTO tag (id, name, count) VALUES (1, 'cheating', 1)
+		INSERT INTO tag (id, name, count) VALUES
+			(1, 'cheating', 1),
+			(2, 'Übernatürlich', 1)
 	`); err != nil {
 		t.Fatalf("seed tag: %v", err)
 	}
@@ -79,6 +81,16 @@ func TestCanonicalizeTagNames(t *testing.T) {
 			name:  "new names are lowercased and deduplicated",
 			names: []string{" Brand New ", "BRAND NEW"},
 			want:  []string{"brand new"},
+		},
+		{
+			name:  "new non-ASCII names are lowercased",
+			names: []string{" ÉCLAIR "},
+			want:  []string{"éclair"},
+		},
+		{
+			name:  "non-ASCII existing spelling wins",
+			names: []string{"ÜBERNATÜRLICH"},
+			want:  []string{"Übernatürlich"},
 		},
 	}
 

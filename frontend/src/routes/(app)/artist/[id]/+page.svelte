@@ -141,6 +141,7 @@
 				page={data.page}
 				onPageChange={(p) => {
 					const params = new URLSearchParams(page.url.searchParams);
+					params.delete('tab');
 					params.set('page', String(p));
 					goto(resolve(`/artist/${a.id}?${params}`), { noScroll: true });
 				}}
