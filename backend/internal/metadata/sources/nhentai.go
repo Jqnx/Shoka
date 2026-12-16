@@ -279,8 +279,6 @@ func nhentaiResult(g *nhentaiGalleryDetail) *metadata.Result {
 
 	applyGalleryTags(result, g.Tags)
 
-	// NOTE: Don't know for sure yet if i'm keeping this
-
 	// scanlator maps to circle if no group tag was present
 	if g.Scanlator != "" && len(result.Circles) == 0 {
 		result.Circles = []string{g.Scanlator}

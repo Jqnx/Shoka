@@ -155,7 +155,6 @@ func copySevenZipEntry(w *zip.Writer, entry *sevenzip.File) error {
 	return copyArchiveEntry(fw, rc, entry.Name)
 }
 
-// Close() closes the 7zip file reader.
 func (z *sevenZipArchive) Close() error {
 	return z.reader.Close()
 }

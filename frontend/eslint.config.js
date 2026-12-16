@@ -37,8 +37,6 @@ export default defineConfig(
 		}
 	},
 	{
-		// Override or add rule settings here, such as:
-		// 'svelte/button-has-type': 'error'
 		rules: {
 			// URLSearchParams/Map instances here are throwaway locals used to build
 			// a query string before handing it to goto() - they're never held in

@@ -320,9 +320,8 @@ definitions:
         type: array
       source:
         description: |-
-          Source optionally pins the fetch to one named metadata source
-          (comicinfo, nhentai-meta, filename, e-hentai, nhentai). Omit it to run the normal
-          priority-ordered pipeline.
+          Source optionally pins the fetch to one registered metadata source.
+          Omit it to run the normal priority-ordered pipeline.
         type: string
     type: object
   handlers.BulkProgressRequest:

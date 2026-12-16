@@ -66,7 +66,6 @@ func NewConverter() *Converter {
 		"galician":   "gl",
 	}
 
-	// Create reverse mapping
 	codeToName := make(map[string]string)
 	for name, code := range nameToCode {
 		codeToName[code] = name

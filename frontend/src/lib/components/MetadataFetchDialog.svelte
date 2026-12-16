@@ -136,9 +136,9 @@
 
 	// The picker's primary action, named for the dialog the user opened: the
 	// search dialog shows a result list to choose from, the fetch dialog takes
-	// the best match without asking. A source that can't search (comicinfo,
-	// filename, e-hentai) makes the search dialog fall through to a direct
-	// fetch anyway, so the label follows the mode rather than each source.
+	// the best match without asking. A source that can't search makes the
+	// search dialog fall through to a direct fetch anyway, so the label follows
+	// the mode rather than each source.
 	const runVerb = $derived(mode === 'auto' ? 'Fetch' : 'Search');
 
 	function languageLabel(code: string) {
@@ -295,10 +295,9 @@
 					loading = false;
 					return;
 				}
-				// 400 = this source doesn't implement search (comicinfo/filename/
-				// e-hentai today) - fall through to the direct fetch below rather
-				// than surfacing that as an error. Anything else (403 disabled,
-				// 500, ...) is a real error.
+				// 400 = this source doesn't implement search - fall through to the
+				// direct fetch below rather than surfacing that as an error. Anything
+				// else (403 disabled, 500, ...) is a real error.
 				if (res.status !== 400) {
 					error = await errorMessage(res, 'Failed to search for metadata.');
 					loading = false;

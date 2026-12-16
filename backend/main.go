@@ -66,7 +66,6 @@ func run(cfg *config.Config, log *slog.Logger) error {
 
 	log.Info("connected to database")
 
-	// Initialize Services
 	vips.LoggingSettings(nil, vips.LogLevelWarning)
 	// libvips has no error recovery path here: a failure is only reported to
 	// stderr, so there is nothing to act on.
@@ -99,7 +98,6 @@ func run(cfg *config.Config, log *slog.Logger) error {
 
 	apiServer := api.New(queries, log, queue, cache, images, pipeline, libraries, maintenanceMgr, thumbnails, db)
 
-	// Register worker handlers
 	worker.Register(jobs.JobTypeScan, jobs.NewScanHandler(libraries, log), 1)
 	worker.Register(jobs.JobTypeCover, jobs.NewCoverHandler(images, queries, log), 5)
 	worker.Register(jobs.JobTypePHash, jobs.NewPHashHandler(images, queries, log), 3)
@@ -110,7 +108,6 @@ func run(cfg *config.Config, log *slog.Logger) error {
 	worker.Register(jobs.JobTypeAudioThumbnail, jobs.NewAudioThumbnailHandler(images, thumbnails, queries, log), 2)
 	worker.Register(jobs.JobTypeMetadataRemote, jobs.NewRemoteMetadataHandler(pipeline, queries, db, log), 1)
 
-	// Start Workers with cancellable context
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -141,7 +138,6 @@ func run(cfg *config.Config, log *slog.Logger) error {
 
 	maintenanceMgr.Start(ctx)
 
-	// Start API Server
 	host := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
 	log.Info("listening on " + host)
 

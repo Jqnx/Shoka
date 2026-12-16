@@ -14,8 +14,6 @@ var (
 	zipMimes      = []string{"application/zip", "application/x-zip", "application/x-zip-compressed"}
 	sevenZipMimes = []string{"application/x-7z-compressed"}
 	rarMimes      = []string{"application/x-rar", "application/x-rar-compressed"}
-	//nolint:unused // referenced by the commented-out PDF case in Open; kept for when PDF support returns
-	pdfMimes = []string{"application/pdf", "application/x-pdf"}
 )
 
 // maxArchiveEntrySize bounds how large a single entry may decompress to when
@@ -74,8 +72,6 @@ func Open(path string) (Archive, error) {
 		return openRar(path)
 	case mimetype.EqualsAny(mtype.String(), sevenZipMimes...):
 		return openSevenZip(path)
-	// case mimetype.EqualsAny(mtype.String(), pdfMimes...):
-	//	return openPDF(path)
 	default:
 		return nil, fmt.Errorf("unsupported format: %s", mtype.Extension())
 	}

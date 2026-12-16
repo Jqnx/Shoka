@@ -389,7 +389,7 @@ func (p *Pipeline) SearchWithSource(ctx context.Context, name string, input Inpu
 // FetchFromSourceByID fetches full metadata from a named remote source
 // using a source-specific ID chosen by the user from search results.
 // input identifies the archive/library the result will be applied to, so
-// the correct per-library source settings (cookies/API key) can be used.
+// the resolved per-library source settings can be used.
 func (p *Pipeline) FetchFromSourceByID(ctx context.Context, name string, input Input, id string) (*Result, error) {
 	var found Source
 

@@ -33,7 +33,6 @@ func LoadConfig() (*Config, error) {
 	}
 
 	setDefaults()
-	// Set config file
 	viper.SetConfigName(filepath.Base(ConfigFile))
 	viper.SetConfigType(strings.TrimLeft(filepath.Ext(ConfigFile), "."))
 	viper.AddConfigPath(DataDir)

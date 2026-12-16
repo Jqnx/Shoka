@@ -176,9 +176,8 @@ func (h *ArchiveHandler) BulkUpdateProgress(w http.ResponseWriter, r *http.Reque
 // single named metadata source.
 type BulkMetadataRequest struct {
 	IDs []string `json:"ids"`
-	// Source optionally pins the fetch to one named metadata source
-	// (comicinfo, nhentai-meta, filename, e-hentai, nhentai). Omit it to run the normal
-	// priority-ordered pipeline.
+	// Source optionally pins the fetch to one registered metadata source.
+	// Omit it to run the normal priority-ordered pipeline.
 	Source string `json:"source"`
 }
 
@@ -291,19 +290,12 @@ type BulkUpdateArchivesRequest struct {
 	Category   *string  `json:"category"`
 }
 
-// mergeNames unions an archive's existing relation values with the ones
-// submitted, preserving order (existing first) and returning nil when the
-// caller omitted the field entirely so ApplyMetadata leaves it alone.
-//
-// De-duplication is case-insensitive; note that submitted names are also
-// snapped to the spelling already in the entity table beforehand (see
-// canonicalizeNames), so this only has to handle the per-archive overlap.
 // canonicalizeNames rewrites submitted names to the spelling already
-// stored in table, so bulk-adding "Big Breasts" to a library that already
-// uses "big breasts" reuses that row rather than creating a second,
-// case-variant one that then behaves as an unrelated tag when filtering.
-// Per-archive de-duplication alone can't prevent this: an archive that
-// doesn't yet carry the tag has nothing to compare against.
+// stored in table, so a name that differs only by case from an existing
+// row reuses that row rather than creating a second, case-variant one
+// that then behaves as an unrelated tag when filtering. Per-archive
+// de-duplication alone can't prevent this: an archive that doesn't yet
+// carry the tag has nothing to compare against.
 func canonicalizeNames(r *http.Request, db *sql.DB, table string, names []string) ([]string, error) {
 	if len(names) == 0 {
 		return names, nil
@@ -327,6 +319,13 @@ func canonicalizeNames(r *http.Request, db *sql.DB, table string, names []string
 	return out, nil
 }
 
+// mergeNames unions an archive's existing relation values with the ones
+// submitted, preserving order (existing first) and returning nil when the
+// caller omitted the field entirely so ApplyMetadata leaves it alone.
+//
+// De-duplication is case-insensitive; note that submitted names are also
+// snapped to the spelling already in the entity table beforehand (see
+// canonicalizeNames), so this only has to handle the per-archive overlap.
 func mergeNames(existing, add []string) []string {
 	if add == nil {
 		return nil

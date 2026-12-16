@@ -51,9 +51,6 @@ var miscStrings = []string{
 	"hypnotized",
 }
 
-// TODO:
-// 1. Add book/tankoubon support
-
 // matches patterns like:
 // [Artist] Title (Parody) [Circle]
 // (Circle) [Artist] Title [Tag1][Tag2]
@@ -98,7 +95,6 @@ func (s *FilenameSource) Fetch(_ context.Context, input metadata.Input) (*metada
 	base = strings.TrimSpace(eventPattern.ReplaceAllString(base, ""))
 	base = strings.TrimSpace(sizePattern.ReplaceAllString(base, ""))
 
-	// Match for [Circle (Artist)]
 	if m := circleArtistPattern.FindStringSubmatch(base); m != nil {
 		applyCircleArtist(result, m)
 
@@ -107,7 +103,6 @@ func (s *FilenameSource) Fetch(_ context.Context, input metadata.Input) (*metada
 		base = applyArtistBrackets(result, base)
 	}
 
-	// Match for (Parody)
 	parens := parenPattern.FindAllStringSubmatch(base, -1)
 	if len(parens) > 0 {
 		for _, m := range parens {
@@ -119,7 +114,6 @@ func (s *FilenameSource) Fetch(_ context.Context, input metadata.Input) (*metada
 		}
 	}
 
-	// Get title by removing every other pattern
 	title := bracketPattern.ReplaceAllString(base, "")
 	title = parenPattern.ReplaceAllString(title, "")
 	title = curlyPattern.ReplaceAllString(title, "")

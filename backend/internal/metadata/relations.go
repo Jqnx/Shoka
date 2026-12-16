@@ -155,10 +155,9 @@ func resolveArtistAliases(ctx context.Context, q *sqlc.Queries, names []string) 
 // canonicalizeTagNames trims names, drops blank and case-insensitive duplicate
 // entries, then snaps each remaining name to the spelling already stored in
 // the shared tag table; names with no stored row are lowercased. Archives and
-// audio works link to the same tag rows, so an English DLsite tag like
-// "Cheating" reuses an existing "cheating" row instead of creating a second
-// tag, and a genuinely new tag is stored as "big breasts" rather than
-// "Big Breasts". Nil stays nil; a non-nil empty input stays a non-nil empty
+// audio works link to the same tag rows, so tags differing only by case reuse
+// one row instead of creating duplicates, and genuinely new tags are stored
+// lowercase. Nil stays nil; a non-nil empty input stays a non-nil empty
 // slice.
 func canonicalizeTagNames(ctx context.Context, q *sqlc.Queries, names []string) ([]string, error) {
 	if names == nil {

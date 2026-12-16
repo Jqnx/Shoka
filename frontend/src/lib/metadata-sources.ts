@@ -41,7 +41,7 @@ export type SourceInfo = {
  * Source implementation in the backend (internal/metadata/sources) actually
  * reads off SourceSettings: ComicInfo and nHentai meta.json use none of it,
  * filename uses only the blocklists, e-hentai uses only cookies, nhentai uses
- * only an API key.
+ * only an API key, and DLsite uses only the locale.
  */
 export const METADATA_SOURCE_INFO: Record<string, SourceInfo> = {
 	comicinfo: {
