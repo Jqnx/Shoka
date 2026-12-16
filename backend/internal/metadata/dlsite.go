@@ -25,6 +25,39 @@ var dlsiteCodePattern = regexp.MustCompile(`(?i)\b(RJ|VJ|BJ)\d{6,8}\b`)
 // return it so callers can distinguish "no such work" from a transport error.
 var ErrDLsiteNotFound = errors.New("dlsite product not found")
 
+// DLsiteDefaultLocale is the locale used when a library has no valid
+// configured locale. DLsite localizes official genre and work-type labels in
+// this locale.
+const DLsiteDefaultLocale = "en_US"
+
+var dlsiteLocales = map[string]struct{}{
+	"en_US": {},
+	"ja_JP": {},
+	"zh_CN": {},
+	"zh_TW": {},
+	"ko_KR": {},
+	"es_ES": {},
+	"de_DE": {},
+}
+
+// ValidDLsiteLocale reports whether locale is one DLsite accepts.
+func ValidDLsiteLocale(locale string) bool {
+	_, ok := dlsiteLocales[locale]
+
+	return ok
+}
+
+// NormalizeDLsiteLocale returns locale when DLsite accepts it, otherwise the
+// default English locale.
+func NormalizeDLsiteLocale(locale string) string {
+	locale = strings.TrimSpace(locale)
+	if ValidDLsiteLocale(locale) {
+		return locale
+	}
+
+	return DLsiteDefaultLocale
+}
+
 const (
 	dlsiteCoverHost     = "img.dlsite.jp"
 	dlsiteCoverMaxBytes = 10 << 20

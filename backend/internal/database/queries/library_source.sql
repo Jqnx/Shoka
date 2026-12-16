@@ -19,15 +19,17 @@ insert into library_source (
   cookies,
   api_key,
   magazine_blocklist,
-  misc_blocklist
+  misc_blocklist,
+  locale
 )
-values (?, ?, ?, ?, ?, ?, ?)
+values (?, ?, ?, ?, ?, ?, ?, ?)
 on conflict (library_id, source) do update set
     enabled = excluded.enabled,
     cookies = excluded.cookies,
     api_key = excluded.api_key,
     magazine_blocklist = excluded.magazine_blocklist,
-    misc_blocklist = excluded.misc_blocklist
+    misc_blocklist = excluded.misc_blocklist,
+    locale = excluded.locale
 returning *;
 
 -- name: DeleteLibrarySources :exec

@@ -6510,6 +6510,9 @@ const docTemplate = `{
                 "enabled": {
                     "type": "boolean"
                 },
+                "locale": {
+                    "type": "string"
+                },
                 "magazine_blocklist": {
                     "type": "array",
                     "items": {
@@ -6968,6 +6971,9 @@ const docTemplate = `{
                 },
                 "enabled": {
                     "type": "boolean"
+                },
+                "locale": {
+                    "type": "string"
                 },
                 "magazine_blocklist": {
                     "type": "array",

@@ -152,6 +152,62 @@ func resolveArtistAliases(ctx context.Context, q *sqlc.Queries, names []string) 
 	return resolved, nil
 }
 
+// canonicalizeTagNames trims names, drops blank and case-insensitive duplicate
+// entries, then snaps each remaining name to the spelling already stored in
+// the shared tag table; names with no stored row are lowercased. Archives and
+// audio works link to the same tag rows, so an English DLsite tag like
+// "Cheating" reuses an existing "cheating" row instead of creating a second
+// tag, and a genuinely new tag is stored as "big breasts" rather than
+// "Big Breasts". Nil stays nil; a non-nil empty input stays a non-nil empty
+// slice.
+func canonicalizeTagNames(ctx context.Context, q *sqlc.Queries, names []string) ([]string, error) {
+	if names == nil {
+		return nil, nil
+	}
+
+	deduped := normalizeNames(names)
+	if len(deduped) == 0 {
+		return deduped, nil
+	}
+
+	keys := make([]string, len(deduped))
+	for i, name := range deduped {
+		keys[i] = strings.ToLower(name)
+	}
+
+	keysJSON, err := json.Marshal(keys)
+	if err != nil {
+		return nil, fmt.Errorf("marshal tag names: %w", err)
+	}
+
+	rows, err := q.GetTagNamesByLowerNames(ctx, string(keysJSON))
+	if err != nil {
+		return nil, fmt.Errorf("get tag names by lower names: %w", err)
+	}
+
+	// Rows are ordered by id asc, so the oldest existing spelling wins when
+	// several stored rows differ only by case.
+	canonical := make(map[string]string, len(rows))
+	for _, stored := range rows {
+		key := strings.ToLower(stored)
+		if _, ok := canonical[key]; !ok {
+			canonical[key] = stored
+		}
+	}
+
+	out := make([]string, len(deduped))
+	for i, name := range deduped {
+		lower := strings.ToLower(name)
+		if stored, ok := canonical[lower]; ok {
+			out[i] = stored
+		} else {
+			out[i] = lower
+		}
+	}
+
+	return out, nil
+}
+
 // idsOf extracts the primary key from each row produced by a BulkGet* query.
 func idsOf[T any](rows []T, id func(T) int64) []int64 {
 	ids := make([]int64, len(rows))

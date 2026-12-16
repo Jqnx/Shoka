@@ -3,6 +3,7 @@ package handlers
 import (
 	"Shoka/internal/api/response"
 	"Shoka/internal/database/sqlc"
+	"Shoka/internal/metadata"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -21,6 +22,7 @@ func librarySourceResponse(row sqlc.LibrarySource) LibrarySourceResponse {
 		Enabled:           row.Enabled != 0,
 		MagazineBlocklist: unmarshalStringSlice(row.MagazineBlocklist),
 		MiscBlocklist:     unmarshalStringSlice(row.MiscBlocklist),
+		Locale:            row.Locale,
 		Priority:          row.Priority,
 	}
 
@@ -60,6 +62,10 @@ func applyLibrarySourceUpdate(params *sqlc.UpsertLibrarySourceParams, body Updat
 	if body.MiscBlocklist != nil {
 		miscJSON, _ := json.Marshal(body.MiscBlocklist)
 		params.MiscBlocklist = string(miscJSON)
+	}
+
+	if body.Locale != nil {
+		params.Locale = *body.Locale
 	}
 }
 
@@ -212,6 +218,7 @@ func (h *LibraryHandler) ensureLibrarySource(ctx context.Context, qtx *sqlc.Quer
 		ApiKey:            nil,
 		MagazineBlocklist: "[]",
 		MiscBlocklist:     "[]",
+		Locale:            metadata.DLsiteDefaultLocale,
 	}); err != nil {
 		return fmt.Errorf("seed source %s: %w", name, err)
 	}

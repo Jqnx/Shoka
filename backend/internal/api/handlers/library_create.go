@@ -4,6 +4,7 @@ import (
 	"Shoka/internal/api/response"
 	"Shoka/internal/database"
 	"Shoka/internal/database/sqlc"
+	"Shoka/internal/metadata"
 	"Shoka/internal/util"
 	"context"
 	"encoding/json"
@@ -165,6 +166,7 @@ func (h *LibraryHandler) seedDefaultLibrarySources(ctx context.Context, libraryI
 			Enabled:           boolToInt(enabled),
 			MagazineBlocklist: "[]",
 			MiscBlocklist:     "[]",
+			Locale:            metadata.DLsiteDefaultLocale,
 		}); err != nil {
 			h.logger.Error("seed library source failed", "library_id", libraryID, "source", src.Name, "error", err)
 		}

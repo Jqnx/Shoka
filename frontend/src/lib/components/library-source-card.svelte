@@ -1,5 +1,6 @@
 <script lang="ts">
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
+	import * as Select from '$lib/components/ui/select/index.js';
 	import * as TagsInput from '$lib/components/ui/tags-input/index.js';
 	import { Switch } from '$lib/components/ui/switch/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
@@ -9,7 +10,7 @@
 	import { enhance } from '$app/forms';
 	import { flushSync } from 'svelte';
 	import { ArrowDown, ArrowUp, GripVertical, Pin, SlidersHorizontal } from '@lucide/svelte';
-	import { sourceInfo } from '$lib/metadata-sources';
+	import { DLSITE_LOCALES, sourceInfo } from '$lib/metadata-sources';
 	import type { LibrarySource } from '$lib/types';
 
 	let {
@@ -50,12 +51,17 @@
 	let magazineBlocklist = $state(source.magazine_blocklist);
 	// svelte-ignore state_referenced_locally
 	let miscBlocklist = $state(source.misc_blocklist);
+	// svelte-ignore state_referenced_locally
+	let locale = $state(source.locale ?? 'en_US');
 
 	let saving = $state(false);
 	let settingsOpen = $state(false);
 	let formEl = $state<HTMLFormElement>(null!);
 
 	const hasFields = $derived(info.fields.length > 0);
+	const localeLabel = $derived(
+		DLSITE_LOCALES.find((option) => option.value === locale)?.label ?? locale
+	);
 
 	// The switch has no separate Save button — it submits itself immediately.
 	// requestSubmit() reads the hidden "enabled" input's DOM value
@@ -148,6 +154,9 @@
 		{#if info.fields.includes('api_key')}
 			<input type="hidden" name="api_key" value={apiKey} />
 		{/if}
+		{#if info.fields.includes('locale')}
+			<input type="hidden" name="locale" value={locale} />
+		{/if}
 		{#if info.fields.includes('blocklists')}
 			{#each magazineBlocklist as tag (tag)}
 				<input type="hidden" name="magazine_blocklist" value={tag} />
@@ -227,6 +236,27 @@
 							placeholder="API key"
 							class="font-mono text-xs"
 						/>
+					</div>
+				{/if}
+
+				{#if info.fields.includes('locale')}
+					<div class="space-y-1.5">
+						<Label for="{source.source}-locale">Locale</Label>
+						<Select.Root type="single" bind:value={locale}>
+							<Select.Trigger id="{source.source}-locale" class="w-full">
+								{localeLabel}
+							</Select.Trigger>
+							<Select.Content>
+								{#each DLSITE_LOCALES as option (option.value)}
+									<Select.Item value={option.value} label={option.label}>
+										{option.label}
+									</Select.Item>
+								{/each}
+							</Select.Content>
+						</Select.Root>
+						<p class="text-xs text-muted-foreground">
+							Controls DLsite genre and work-type names; titles and descriptions stay as published.
+						</p>
 					</div>
 				{/if}
 

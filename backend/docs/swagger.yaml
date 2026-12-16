@@ -679,6 +679,8 @@ definitions:
         type: string
       enabled:
         type: boolean
+      locale:
+        type: string
       magazine_blocklist:
         items:
           type: string
@@ -996,6 +998,8 @@ definitions:
         type: string
       enabled:
         type: boolean
+      locale:
+        type: string
       magazine_blocklist:
         items:
           type: string

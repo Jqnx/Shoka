@@ -15,7 +15,10 @@ import (
 	"golang.org/x/time/rate"
 )
 
-const testProductCode = "RJ01074235"
+const (
+	testProductCode          = "RJ01074235"
+	testDLsiteJapaneseLocale = "ja_JP"
+)
 
 func testDLsiteSource(t *testing.T, handler http.Handler) *DLsiteSource {
 	t.Helper()
@@ -28,6 +31,44 @@ func testDLsiteSource(t *testing.T, handler http.Handler) *DLsiteSource {
 	source.limiter = rate.NewLimiter(rate.Inf, 1)
 
 	return source
+}
+
+func TestDLsiteFetchLocale(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		locale string
+		want   string
+	}{
+		{"defaults to English", "", "en_US"},
+		{"uses configured locale", testDLsiteJapaneseLocale, testDLsiteJapaneseLocale},
+		{"falls back for unknown locale", "xx_YY", "en_US"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			source := testDLsiteSource(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.URL.Query().Get("locale"); got != tt.want {
+					t.Errorf("query locale = %q, want %q", got, tt.want)
+				}
+
+				wantCookie := "locale=" + tt.want + "; loginchecked=1"
+				if got := r.Header.Get("Cookie"); got != wantCookie {
+					t.Errorf("Cookie = %q, want %q", got, wantCookie)
+				}
+
+				_, _ = w.Write([]byte(`{"meta":{"code":200},"data":{"product_id":"RJ01074235","work_name":"Example","site_id":"maniax"}}`))
+			}))
+
+			input := metadata.Input{SourceConfig: metadata.SourceSettings{Locale: tt.locale}}
+			if _, err := source.FetchByID(context.Background(), input, testProductCode); err != nil {
+				t.Fatalf("FetchByID: %v", err)
+			}
+		})
+	}
 }
 
 func TestDLsiteProductMapping(t *testing.T) {
@@ -198,10 +239,22 @@ func TestDLsiteSearchParsing(t *testing.T) {
 			t.Errorf("unexpected path: %s", r.URL.Path)
 		}
 
+		if got := r.URL.Query().Get("locale"); got != testDLsiteJapaneseLocale {
+			t.Errorf("query locale = %q, want %q", got, testDLsiteJapaneseLocale)
+		}
+
+		wantCookie := "locale=" + testDLsiteJapaneseLocale + "; loginchecked=1"
+		if got := r.Header.Get("Cookie"); got != wantCookie {
+			t.Errorf("Cookie = %q", got)
+		}
+
 		_, _ = w.Write(payload)
 	}))
 
-	results, err := source.Search(context.Background(), metadata.Input{Title: "Example"})
+	results, err := source.Search(context.Background(), metadata.Input{
+		Title:        "Example",
+		SourceConfig: metadata.SourceSettings{Locale: testDLsiteJapaneseLocale},
+	})
 	if err != nil {
 		t.Fatalf("Search: %v", err)
 	}

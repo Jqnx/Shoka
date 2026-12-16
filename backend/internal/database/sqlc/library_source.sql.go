@@ -22,7 +22,7 @@ func (q *Queries) DeleteLibrarySources(ctx context.Context, libraryID string) er
 const getLibrarySource = `-- name: GetLibrarySource :one
 ;
 
-select library_id, source, enabled, cookies, api_key, magazine_blocklist, misc_blocklist, priority
+select library_id, source, enabled, cookies, api_key, magazine_blocklist, misc_blocklist, priority, locale
 from library_source
 where library_id = ? and source = ?
 `
@@ -44,12 +44,13 @@ func (q *Queries) GetLibrarySource(ctx context.Context, arg GetLibrarySourcePara
 		&i.MagazineBlocklist,
 		&i.MiscBlocklist,
 		&i.Priority,
+		&i.Locale,
 	)
 	return i, err
 }
 
 const getLibrarySources = `-- name: GetLibrarySources :many
-select library_id, source, enabled, cookies, api_key, magazine_blocklist, misc_blocklist, priority
+select library_id, source, enabled, cookies, api_key, magazine_blocklist, misc_blocklist, priority, locale
 from library_source
 where library_id = ?
 order by source
@@ -73,6 +74,7 @@ func (q *Queries) GetLibrarySources(ctx context.Context, libraryID string) ([]Li
 			&i.MagazineBlocklist,
 			&i.MiscBlocklist,
 			&i.Priority,
+			&i.Locale,
 		); err != nil {
 			return nil, err
 		}
@@ -116,16 +118,18 @@ insert into library_source (
   cookies,
   api_key,
   magazine_blocklist,
-  misc_blocklist
+  misc_blocklist,
+  locale
 )
-values (?, ?, ?, ?, ?, ?, ?)
+values (?, ?, ?, ?, ?, ?, ?, ?)
 on conflict (library_id, source) do update set
     enabled = excluded.enabled,
     cookies = excluded.cookies,
     api_key = excluded.api_key,
     magazine_blocklist = excluded.magazine_blocklist,
-    misc_blocklist = excluded.misc_blocklist
-returning library_id, source, enabled, cookies, api_key, magazine_blocklist, misc_blocklist, priority
+    misc_blocklist = excluded.misc_blocklist,
+    locale = excluded.locale
+returning library_id, source, enabled, cookies, api_key, magazine_blocklist, misc_blocklist, priority, locale
 `
 
 type UpsertLibrarySourceParams struct {
@@ -136,6 +140,7 @@ type UpsertLibrarySourceParams struct {
 	ApiKey            *string `json:"api_key"`
 	MagazineBlocklist string  `json:"magazine_blocklist"`
 	MiscBlocklist     string  `json:"misc_blocklist"`
+	Locale            string  `json:"locale"`
 }
 
 func (q *Queries) UpsertLibrarySource(ctx context.Context, arg UpsertLibrarySourceParams) (LibrarySource, error) {
@@ -147,6 +152,7 @@ func (q *Queries) UpsertLibrarySource(ctx context.Context, arg UpsertLibrarySour
 		arg.ApiKey,
 		arg.MagazineBlocklist,
 		arg.MiscBlocklist,
+		arg.Locale,
 	)
 	var i LibrarySource
 	err := row.Scan(
@@ -158,6 +164,7 @@ func (q *Queries) UpsertLibrarySource(ctx context.Context, arg UpsertLibrarySour
 		&i.MagazineBlocklist,
 		&i.MiscBlocklist,
 		&i.Priority,
+		&i.Locale,
 	)
 	return i, err
 }

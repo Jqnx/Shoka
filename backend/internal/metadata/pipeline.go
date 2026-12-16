@@ -145,6 +145,7 @@ func (p *Pipeline) resolveSettings(ctx context.Context, libraryID, name string) 
 		Enabled:           row.Enabled != 0,
 		MagazineBlocklist: unmarshalStringSlice(row.MagazineBlocklist),
 		MiscBlocklist:     unmarshalStringSlice(row.MiscBlocklist),
+		Locale:            row.Locale,
 	}
 	if row.Cookies != nil {
 		settings.Cookies = *row.Cookies

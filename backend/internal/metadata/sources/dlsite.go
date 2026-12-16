@@ -151,12 +151,14 @@ func (s *DLsiteSource) Search(ctx context.Context, input metadata.Input) ([]*met
 		return []*metadata.SearchResult{searchResultFromProduct(code, result)}, nil
 	}
 
+	locale := metadata.NormalizeDLsiteLocale(input.SourceConfig.Locale)
 	query := url.QueryEscape(input.Title)
 	rawURL := s.baseURL + "/maniax/fsr/ajax/=/language/jp/sex_category%5B0%5D/male/keyword/" +
 		query + "/work_category%5B0%5D/doujin/work_type_category%5B0%5D/audio/" +
-		"order%5B0%5D/trend/options_and_or/and/per_page/30/show_type/1/from/fs.header/?locale=ja_JP"
+		"order%5B0%5D/trend/options_and_or/and/per_page/30/show_type/1/from/fs.header/?locale=" +
+		url.QueryEscape(locale)
 
-	body, err := s.get(ctx, rawURL, "application/json")
+	body, err := s.get(ctx, rawURL, "application/json", locale)
 	if err != nil {
 		return nil, err
 	}
@@ -170,13 +172,15 @@ func (s *DLsiteSource) Search(ctx context.Context, input metadata.Input) ([]*met
 }
 
 // FetchByID implements RemoteSource, fetching one product by its code.
-func (s *DLsiteSource) FetchByID(ctx context.Context, _ metadata.Input, id string) (*metadata.Result, error) {
+func (s *DLsiteSource) FetchByID(ctx context.Context, input metadata.Input, id string) (*metadata.Result, error) {
 	code, ok := metadata.ExtractDLsiteCode(id)
 	if !ok || !strings.EqualFold(code, strings.TrimSpace(id)) {
 		return nil, fmt.Errorf("invalid dlsite product code: %s", id)
 	}
 
-	data, err := s.fetchProduct(ctx, code)
+	locale := metadata.NormalizeDLsiteLocale(input.SourceConfig.Locale)
+
+	data, err := s.fetchProduct(ctx, code, locale)
 	if err != nil {
 		return nil, err
 	}
@@ -186,14 +190,14 @@ func (s *DLsiteSource) FetchByID(ctx context.Context, _ metadata.Input, id strin
 
 // fetchProduct requests one product, retrying once with the site DLsite
 // names in meta.correct.site_id when the code belongs to another site.
-func (s *DLsiteSource) fetchProduct(ctx context.Context, code string) (*dlsiteProductData, error) {
+func (s *DLsiteSource) fetchProduct(ctx context.Context, code, locale string) (*dlsiteProductData, error) {
 	site := "maniax"
 
 	for attempt := range 2 {
-		rawURL := fmt.Sprintf("%s/api/product/%s/fetchProduct/%s?product_id=%s&product_type=work&locale=ja_JP",
-			s.baseURL, site, url.PathEscape(code), url.QueryEscape(code))
+		rawURL := fmt.Sprintf("%s/api/product/%s/fetchProduct/%s?product_id=%s&product_type=work&locale=%s",
+			s.baseURL, site, url.PathEscape(code), url.QueryEscape(code), url.QueryEscape(locale))
 
-		body, err := s.get(ctx, rawURL, "application/json")
+		body, err := s.get(ctx, rawURL, "application/json", locale)
 		if err != nil {
 			return nil, err
 		}
@@ -230,7 +234,7 @@ func (s *DLsiteSource) fetchProduct(ctx context.Context, code string) (*dlsitePr
 
 // get waits for the rate limiter and issues a GET with the browser headers
 // DLsite's JSON endpoints expect.
-func (s *DLsiteSource) get(ctx context.Context, rawURL, accept string) ([]byte, error) {
+func (s *DLsiteSource) get(ctx context.Context, rawURL, accept, locale string) ([]byte, error) {
 	if err := s.limiter.Wait(ctx); err != nil {
 		return nil, err
 	}
@@ -242,7 +246,7 @@ func (s *DLsiteSource) get(ctx context.Context, rawURL, accept string) ([]byte, 
 
 	req.Header.Set("User-Agent", dlsiteUserAgent)
 	req.Header.Set("Accept", accept)
-	req.Header.Set("Cookie", "locale=ja_JP; loginchecked=1")
+	req.Header.Set("Cookie", fmt.Sprintf("locale=%s; loginchecked=1", locale))
 
 	resp, err := s.client.Do(req)
 	if err != nil {
