@@ -8,6 +8,17 @@ import (
 	"time"
 )
 
+type ActivityLog struct {
+	ID        int64     `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	Severity  string    `json:"severity"`
+	Category  string    `json:"category"`
+	EventType string    `json:"event_type"`
+	Message   string    `json:"message"`
+	UserID    *string   `json:"user_id"`
+	ActorName string    `json:"actor_name"`
+}
+
 type Archive struct {
 	ID          string     `json:"id"`
 	Title       string     `json:"title"`

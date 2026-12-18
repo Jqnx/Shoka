@@ -25,6 +25,7 @@ const (
 	ResourceTaxonomy    = "taxonomy"
 	ResourceLibrary     = "library"
 	ResourceJob         = "job"
+	ResourceActivity    = "activity"
 	ResourceMaintenance = "maintenance"
 	ResourceUser        = "user"
 	ResourceSession     = "session"
@@ -82,7 +83,8 @@ var (
 	LibraryDelete = Permission{ResourceLibrary, ActionDelete}
 	LibraryScan   = Permission{ResourceLibrary, ActionScan}
 
-	JobRead = Permission{ResourceJob, ActionRead}
+	JobRead      = Permission{ResourceJob, ActionRead}
+	ActivityRead = Permission{ResourceActivity, ActionRead}
 
 	MaintenanceRead = Permission{ResourceMaintenance, ActionRead}
 	MaintenanceRun  = Permission{ResourceMaintenance, ActionRun}
@@ -127,6 +129,7 @@ var allPermissions = []Permission{
 	LibraryDelete,
 	LibraryScan,
 	JobRead,
+	ActivityRead,
 	MaintenanceRead,
 	MaintenanceRun,
 	UserCreate,

@@ -5,6 +5,7 @@
 package library
 
 import (
+	"Shoka/internal/activity"
 	"Shoka/internal/config"
 	"Shoka/internal/database/sqlc"
 	"Shoka/internal/jobs"
@@ -32,6 +33,7 @@ type Manager struct {
 	db       *sql.DB
 	queue    JobQueue
 	log      *slog.Logger
+	activity *activity.Recorder
 	scanners map[string]Scanner // keyed by library.type
 
 	mu sync.Mutex
@@ -47,17 +49,18 @@ type Manager struct {
 // NewManager returns a Manager owning no libraries yet — call Start to
 // load them and begin watching. The manager's logger is tagged with the
 // library_manager component.
-func NewManager(cfg *config.Config, queries *sqlc.Queries, db *sql.DB, queue JobQueue, log *slog.Logger) *Manager {
+func NewManager(cfg *config.Config, queries *sqlc.Queries, db *sql.DB, queue JobQueue, log *slog.Logger, recorder *activity.Recorder) *Manager {
 	logger := log.With("component", "library_manager")
 
 	m := &Manager{
-		cfg:     cfg,
-		queries: queries,
-		db:      db,
-		queue:   queue,
-		log:     logger,
-		baseCtx: context.Background(),
-		cancels: make(map[string]context.CancelFunc),
+		cfg:      cfg,
+		queries:  queries,
+		db:       db,
+		queue:    queue,
+		log:      logger,
+		activity: recorder,
+		baseCtx:  context.Background(),
+		cancels:  make(map[string]context.CancelFunc),
 	}
 
 	// Registry of Scanner implementations by library type.
@@ -166,7 +169,11 @@ func (m *Manager) ScanLibrary(ctx context.Context, libraryID string) error {
 
 	scanner, ok := m.scanners[lib.Type]
 	if !ok {
-		return fmt.Errorf("no scanner available for library type %q", lib.Type)
+		err := fmt.Errorf("no scanner available for library type %q", lib.Type)
+		m.activity.Record(ctx, activity.SeverityError, activity.EventLibraryScanFailed,
+			fmt.Sprintf("Scan of library %q failed: %v", lib.Name, err))
+
+		return err
 	}
 
 	// Record the attempt even on failure. Otherwise a library that always
@@ -178,7 +185,17 @@ func (m *Manager) ScanLibrary(ctx context.Context, libraryID string) error {
 		}
 	}()
 
-	return scanner.Scan(ctx, lib)
+	if err := scanner.Scan(ctx, lib); err != nil {
+		m.activity.Record(ctx, activity.SeverityError, activity.EventLibraryScanFailed,
+			fmt.Sprintf("Scan of library %q failed: %v", lib.Name, err))
+
+		return err
+	}
+
+	m.activity.Record(ctx, activity.SeverityInfo, activity.EventLibraryScanCompleted,
+		fmt.Sprintf("Scanned library %q", lib.Name))
+
+	return nil
 }
 
 // startWatching begins watching a library's directory for changes. Safe to

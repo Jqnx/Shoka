@@ -16,6 +16,7 @@ export const statement = {
 	taxonomy: ['create', 'update', 'delete'],
 	library: ['read', 'create', 'update', 'delete', 'scan'],
 	job: ['read'],
+	activity: ['read'],
 	maintenance: ['read', 'run']
 } as const;
 
@@ -65,6 +66,7 @@ export function canAccessAdmin(user: { role?: string | null } | null | undefined
 	return (
 		can(user, { library: ['read'] }) ||
 		can(user, { job: ['read'] }) ||
+		can(user, { activity: ['read'] }) ||
 		can(user, { maintenance: ['read'] }) ||
 		can(user, { user: ['list'] })
 	);

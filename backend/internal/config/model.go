@@ -10,6 +10,7 @@ type Config struct {
 	Cache    CacheConfig    `mapstructure:"cache"`
 	Images   ImageConfig    `mapstructure:"images"`
 	Metadata MetadataConfig `mapstructure:"metadata"`
+	Activity ActivityConfig `mapstructure:"activity"`
 }
 
 // ServerConfig holds the HTTP listener settings for the API server.
@@ -28,6 +29,11 @@ type CacheConfig struct {
 // thumbnails are retained.
 type ImageConfig struct {
 	RetentionPeriod int16 `mapstructure:"retention_period"`
+}
+
+// ActivityConfig controls retention of the admin activity log.
+type ActivityConfig struct {
+	RetentionDays int `mapstructure:"retention_days"`
 }
 
 // MetadataConfig only holds infra-level settings shared by every library.

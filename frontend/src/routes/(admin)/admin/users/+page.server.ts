@@ -3,6 +3,7 @@ import { APIError } from 'better-auth';
 import { sql } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 import { auth } from '$lib/server/auth';
+import { activityActor, activityUserLabel, recordActivity } from '$lib/server/activity';
 import { db } from '$lib/server/db';
 import { session as sessionTable } from '$lib/server/db/auth.schema';
 import { guard } from '$lib/server/guard';
@@ -146,6 +147,13 @@ export const actions: Actions = {
 				return fail(e.statusCode, { createForm: form });
 			}
 
+			await recordActivity({
+				type: 'user.created',
+				severity: 'info',
+				message: `Created user ${username} (${role})`,
+				...activityActor(locals.user!)
+			});
+
 			return { createForm: form };
 		});
 	},
@@ -160,7 +168,14 @@ export const actions: Actions = {
 		if (denied) return denied;
 
 		const form = await request.formData();
-		await setSignupEnabled(String(form.get('enabled')) === 'true');
+		const enabled = String(form.get('enabled')) === 'true';
+		await setSignupEnabled(enabled);
+		await recordActivity({
+			type: 'settings.signup_changed',
+			severity: 'info',
+			message: enabled ? 'Enabled sign-ups' : 'Disabled sign-ups',
+			...activityActor(locals.user!)
+		});
 		return { success: true };
 	},
 
@@ -196,6 +211,13 @@ export const actions: Actions = {
 				return apiFailure(e, 'Failed to change the role.', 'setRole', userId);
 			}
 
+			await recordActivity({
+				type: 'user.role_changed',
+				severity: 'info',
+				message: `Changed role of ${await activityUserLabel(userId)} to ${role}`,
+				...activityActor(locals.user!)
+			});
+
 			return { action: 'setRole' as const, success: true };
 		});
 	},
@@ -206,17 +228,35 @@ export const actions: Actions = {
 
 		const form = await request.formData();
 		const userId = String(form.get('id') ?? '');
+		const banned = form.get('banned') === 'true';
 
 		try {
 			// Banning also deletes the user's sessions, so it takes effect
 			// immediately on both the frontend and the Go API.
-			if (form.get('banned') === 'true') {
+			if (banned) {
 				await auth.api.banUser({ headers: request.headers, body: { userId } });
 			} else {
 				await auth.api.unbanUser({ headers: request.headers, body: { userId } });
 			}
 		} catch (e) {
 			return apiFailure(e, 'Failed to update the ban.', 'setBanned', userId);
+		}
+
+		const label = await activityUserLabel(userId);
+		if (banned) {
+			await recordActivity({
+				type: 'user.banned',
+				severity: 'warning',
+				message: `Banned ${label}`,
+				...activityActor(locals.user!)
+			});
+		} else {
+			await recordActivity({
+				type: 'user.unbanned',
+				severity: 'info',
+				message: `Unbanned ${label}`,
+				...activityActor(locals.user!)
+			});
 		}
 
 		return { action: 'setBanned' as const, success: true };
@@ -243,6 +283,13 @@ export const actions: Actions = {
 			return apiFailure(e, 'Failed to revoke sessions.', 'revokeSessions', userId);
 		}
 
+		await recordActivity({
+			type: 'user.sessions_revoked',
+			severity: 'info',
+			message: `Revoked sessions for ${await activityUserLabel(userId)}`,
+			...activityActor(locals.user!)
+		});
+
 		return { action: 'revokeSessions' as const, success: true };
 	},
 
@@ -258,11 +305,20 @@ export const actions: Actions = {
 				return fail(409, { action: 'delete' as const, id: userId, error: LAST_ADMIN_ERROR });
 			}
 
+			const label = await activityUserLabel(userId);
+
 			try {
 				await auth.api.removeUser({ headers: request.headers, body: { userId } });
 			} catch (e) {
 				return apiFailure(e, 'Failed to delete the user.', 'delete', userId);
 			}
+
+			await recordActivity({
+				type: 'user.deleted',
+				severity: 'warning',
+				message: `Deleted user ${label}`,
+				...activityActor(locals.user!)
+			});
 
 			return { action: 'delete' as const, success: true };
 		});

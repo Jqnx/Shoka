@@ -97,7 +97,7 @@ func TestUpdateLibrarySourceLocale(t *testing.T) {
 				t.Fatalf("seed library source: %v", err)
 			}
 
-			h := NewLibraryHandler(sqlc.New(db), db, nil, nil, nil, nil, slog.New(slog.DiscardHandler))
+			h := NewLibraryHandler(sqlc.New(db), db, nil, nil, nil, nil, slog.New(slog.DiscardHandler), nil)
 			router := chi.NewRouter()
 			router.Patch("/api/admin/libraries/{id}/sources/{source}", h.UpdateLibrarySource)
 

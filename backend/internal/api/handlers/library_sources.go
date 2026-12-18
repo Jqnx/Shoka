@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"Shoka/internal/activity"
 	"Shoka/internal/api/response"
 	"Shoka/internal/database/sqlc"
 	"Shoka/internal/metadata"
@@ -118,6 +119,14 @@ func (h *LibraryHandler) ReorderLibrarySources(w http.ResponseWriter, r *http.Re
 
 		return
 	}
+
+	libraryName := id
+	if lib, err := h.queries.GetLibraryByID(r.Context(), id); err == nil {
+		libraryName = lib.Name
+	}
+
+	h.activity.Record(r.Context(), activity.SeverityInfo, activity.EventLibraryUpdated,
+		fmt.Sprintf("Reordered sources for library %q", libraryName))
 
 	response.NoContent(w)
 }

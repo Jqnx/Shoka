@@ -3,6 +3,7 @@
 package main
 
 import (
+	"Shoka/internal/activity"
 	"Shoka/internal/api"
 	"Shoka/internal/config"
 	"Shoka/internal/database"
@@ -63,6 +64,7 @@ func run(cfg *config.Config, log *slog.Logger) error {
 	}
 
 	queries := sqlc.New(db)
+	activities := activity.NewRecorder(queries, cfg.Activity.RetentionDays, log)
 
 	log.Info("connected to database")
 
@@ -74,11 +76,11 @@ func run(cfg *config.Config, log *slog.Logger) error {
 	defer vips.Shutdown()
 
 	queue := jobs.NewQueue(queries, log)
-	worker := jobs.NewWorker(queue, log)
-	libraries := library.NewManager(cfg, queries, db, queue, log)
+	worker := jobs.NewWorker(queue, log, activities)
+	libraries := library.NewManager(cfg, queries, db, queue, log, activities)
 	thumbnails := events.NewThumbnailBroadcaster()
 	images := image.NewProcessor(cfg.Cache.Dir, log)
-	maintenanceMgr := maintenance.NewManager(queries, queue, images, log)
+	maintenanceMgr := maintenance.NewManager(queries, queue, images, log, activities)
 
 	cache, err := image.NewCache(images, log)
 	if err != nil {
@@ -96,7 +98,7 @@ func run(cfg *config.Config, log *slog.Logger) error {
 		sources.NewNHentaiSource(),
 	)
 
-	apiServer := api.New(queries, log, queue, cache, images, pipeline, libraries, maintenanceMgr, thumbnails, db)
+	apiServer := api.New(queries, log, queue, cache, images, pipeline, libraries, maintenanceMgr, thumbnails, db, activities)
 
 	worker.Register(jobs.JobTypeScan, jobs.NewScanHandler(libraries, log), 1)
 	worker.Register(jobs.JobTypeCover, jobs.NewCoverHandler(images, queries, log), 5)
@@ -110,6 +112,8 @@ func run(cfg *config.Config, log *slog.Logger) error {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
+	activities.Start(ctx)
 
 	// A job left 'running' by an unclean shutdown is owned by a worker that
 	// no longer exists - nothing would ever move it on, so it would sit in

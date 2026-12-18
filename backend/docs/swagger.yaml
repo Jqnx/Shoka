@@ -1,5 +1,37 @@
 basePath: /
 definitions:
+  handlers.ActivityEntry:
+    properties:
+      actor_name:
+        type: string
+      category:
+        type: string
+      created_at:
+        type: string
+      event_type:
+        type: string
+      id:
+        type: integer
+      message:
+        type: string
+      severity:
+        type: string
+      user_id:
+        type: string
+    type: object
+  handlers.ActivityPage:
+    properties:
+      entries:
+        items:
+          $ref: '#/definitions/handlers.ActivityEntry'
+        type: array
+      limit:
+        type: integer
+      offset:
+        type: integer
+      total:
+        type: integer
+    type: object
   handlers.ArchiveListResponse:
     properties:
       items:
@@ -1170,6 +1202,60 @@ info:
   title: Shoka API
   version: "1.0"
 paths:
+  /api/admin/activity:
+    get:
+      description: Returns the admin activity feed, newest first, filtered by optional
+        category, severity, and time range.
+      parameters:
+      - description: Filter by category (auth, user, library, archive, audio, maintenance,
+          job, settings)
+        in: query
+        name: category
+        type: string
+      - description: Filter by severity (info, warning, error)
+        in: query
+        name: severity
+        type: string
+      - description: Include entries at or after this RFC3339 timestamp
+        in: query
+        name: since
+        type: string
+      - description: Include entries before this RFC3339 timestamp
+        in: query
+        name: until
+        type: string
+      - default: 50
+        description: Page size (1-200)
+        in: query
+        name: limit
+        type: integer
+      - default: 0
+        description: Number of entries to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ActivityPage'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: List activity log entries
+      tags:
+      - admin
   /api/admin/covers:
     post:
       description: 'Manual full pass: unlike the scheduled backfill, this enqueues
@@ -2530,6 +2616,30 @@ paths:
           schema:
             $ref: '#/definitions/response.Error'
       summary: Rate an archive
+      tags:
+      - archives
+  /api/archives/{id}/started:
+    put:
+      description: Appends an archive.read activity entry for the caller. The reader
+        calls this once when it opens.
+      parameters:
+      - description: Archive ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Record that an archive started being read
       tags:
       - archives
   /api/archives/{id}/thumbnails:

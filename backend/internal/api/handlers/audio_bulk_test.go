@@ -122,7 +122,7 @@ func newBulkAudioHandler(t *testing.T) (*AudioHandler, *sql.DB) {
 		t.Fatalf("seed schema: %v", err)
 	}
 
-	h := NewAudioHandler(sqlc.New(db), db, nil, nil, nil, nil, nil, slog.New(slog.DiscardHandler))
+	h := NewAudioHandler(sqlc.New(db), db, nil, nil, nil, nil, nil, slog.New(slog.DiscardHandler), nil)
 
 	return h, db
 }
