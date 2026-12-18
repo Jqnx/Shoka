@@ -36,6 +36,7 @@ func authMiddleware(db *sql.DB) func(http.Handler) http.Handler {
 			}
 
 			ctx := auth.WithRole(auth.WithUserID(r.Context(), session.UserID), session.Role)
+			ctx = auth.WithUserName(ctx, session.Name)
 
 			// Admins bypass the access list, so their request carries no
 			// scope entry and LibraryScopeFromContext reports unrestricted.

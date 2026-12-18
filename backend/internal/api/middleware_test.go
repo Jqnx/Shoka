@@ -33,7 +33,7 @@ func newAuthDB(t *testing.T) *sql.DB {
 	db.SetMaxOpenConns(1)
 
 	_, err = db.ExecContext(t.Context(), `
-		CREATE TABLE user (id TEXT PRIMARY KEY, role TEXT, banned INTEGER);
+		CREATE TABLE user (id TEXT PRIMARY KEY, role TEXT, banned INTEGER, name TEXT, username TEXT, email TEXT);
 		CREATE TABLE session (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL);
 		CREATE TABLE library_access (
 			user_id TEXT NOT NULL,

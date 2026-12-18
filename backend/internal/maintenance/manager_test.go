@@ -195,7 +195,7 @@ func newMaintenanceFixture(t *testing.T) (*Manager, *sql.DB) {
 
 	queries := sqlc.New(db)
 
-	return NewManager(queries, jobs.NewQueue(queries, log), processor, log), db
+	return NewManager(queries, jobs.NewQueue(queries, log), processor, log, nil), db
 }
 
 // assertJobArchives compares the archive ids of a type's queued jobs, sorted,

@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"Shoka/internal/activity"
 	"context"
 	"fmt"
 	"log/slog"
@@ -18,17 +19,19 @@ type Worker struct {
 	semaphores map[string]chan struct{}
 	log        *slog.Logger
 	interval   time.Duration
+	activity   *activity.Recorder
 }
 
 // NewWorker returns a Worker that polls its queue once per second and starts
 // with no handlers registered.
-func NewWorker(queue *Queue, log *slog.Logger) *Worker {
+func NewWorker(queue *Queue, log *slog.Logger, recorder *activity.Recorder) *Worker {
 	return &Worker{
 		queue:      queue,
 		handlers:   make(map[string]Handler),
 		semaphores: make(map[string]chan struct{}),
 		log:        log.With("component", "job_worker"),
 		interval:   time.Second,
+		activity:   recorder,
 	}
 }
 
@@ -132,4 +135,7 @@ func (w *Worker) handleJobFailure(ctx context.Context, job *Job, handlerErr erro
 	}
 
 	log.Error("job exceeded max attempts, marked failed")
+
+	w.activity.Record(ctx, activity.SeverityError, activity.EventJobFailed,
+		fmt.Sprintf("Job %s failed after %d attempts: %v", job.Type, job.MaxAttempts, handlerErr))
 }

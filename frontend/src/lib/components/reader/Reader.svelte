@@ -212,6 +212,21 @@
 		}
 	}
 
+	// Keep the activity log at one read event per reader mount rather than one
+	// per progress flush. Re-run if the route reuses this component for a
+	// different archive.
+	let markedReadFor: string | null = null;
+
+	$effect(() => {
+		const id = archiveId;
+		if (!browser || markedReadFor === id) return;
+		markedReadFor = id;
+
+		void fetch(`/api/archives/${id}/started`, { method: 'PUT' }).catch(() => {
+			// Best-effort; opening the reader must never depend on the log.
+		});
+	});
+
 	// PUT is idempotent and explicitly documented as safe to call on every
 	// page turn, but it's still debounced here so flipping through several
 	// pages quickly sends one request once things settle rather than one per

@@ -85,6 +85,9 @@ func setDefaults() {
 
 	// Images
 	viper.SetDefault("images.retention_period", 14)
+
+	// Activity log
+	viper.SetDefault("activity.retention_days", 90)
 }
 
 func getEnv(c *Config) error {
@@ -141,6 +144,10 @@ func (c *Config) Validate() error {
 
 	if !validLogLevels[c.LogLevel] {
 		return fmt.Errorf("invalid log level %s", c.LogLevel)
+	}
+
+	if c.Activity.RetentionDays < 0 {
+		return fmt.Errorf("invalid activity retention_days %d", c.Activity.RetentionDays)
 	}
 
 	return nil

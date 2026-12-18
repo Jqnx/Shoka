@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"Shoka/internal/activity"
 	"Shoka/internal/api/response"
 	"Shoka/internal/auth"
 	"Shoka/internal/database"
@@ -32,6 +33,10 @@ import (
 // separators, "..", NUL — is rejected before it can escape the cache root.
 var archiveIDPattern = regexp.MustCompile(`^[A-Za-z0-9]+$`)
 
+// archiveReadActivityWindow collapses retries/reloads from one reader visit
+// into a single activity entry.
+const archiveReadActivityWindow = time.Minute
+
 func validArchiveID(id string) bool {
 	return archiveIDPattern.MatchString(id)
 }
@@ -47,12 +52,13 @@ type ArchiveHandler struct {
 	queue       *jobs.Queue
 	broadcaster *events.ThumbnailBroadcaster
 	pipeline    *metadata.Pipeline
+	activity    *activity.Recorder
 }
 
 // NewArchiveHandler returns an ArchiveHandler wired to the given database,
 // image processor and cache, job queue, thumbnail broadcaster, and metadata
 // pipeline.
-func NewArchiveHandler(queries *sqlc.Queries, db *sql.DB, log *slog.Logger, processor *image.Processor, cache *image.Cache, queue *jobs.Queue, broadcaster *events.ThumbnailBroadcaster, pipeline *metadata.Pipeline) *ArchiveHandler {
+func NewArchiveHandler(queries *sqlc.Queries, db *sql.DB, log *slog.Logger, processor *image.Processor, cache *image.Cache, queue *jobs.Queue, broadcaster *events.ThumbnailBroadcaster, pipeline *metadata.Pipeline, recorder *activity.Recorder) *ArchiveHandler {
 	return &ArchiveHandler{
 		queries:     queries,
 		db:          db,
@@ -62,6 +68,7 @@ func NewArchiveHandler(queries *sqlc.Queries, db *sql.DB, log *slog.Logger, proc
 		broadcaster: broadcaster,
 		pipeline:    pipeline,
 		logger:      log.With("handler", "archive"),
+		activity:    recorder,
 	}
 }
 
@@ -898,6 +905,13 @@ func (h *ArchiveHandler) DeleteArchive(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	message := fmt.Sprintf("Deleted archive %q", archive.Title)
+	if deleteFile {
+		message += " and its file"
+	}
+
+	h.activity.Record(r.Context(), activity.SeverityWarning, activity.EventArchiveDeleted, message)
+
 	h.logger.Info("archive deleted", "id", id, "delete_file", deleteFile)
 	response.NoContent(w)
 }
@@ -969,6 +983,30 @@ func (h *ArchiveHandler) UpdateProgress(w http.ResponseWriter, r *http.Request) 
 		LastRead:    row.LastRead,
 		Completed:   row.Completed,
 	})
+}
+
+// MarkStarted godoc
+//
+//	@Summary		Record that an archive started being read
+//	@Description	Appends an archive.read activity entry for the caller. The reader calls this once when it opens.
+//	@Tags			archives
+//	@Param			id	path	string	true	"Archive ID"
+//	@Success		204
+//	@Failure		404	{object}	response.Error
+//	@Failure		500	{object}	response.Error
+//	@Router			/api/archives/{id}/started [put]
+func (h *ArchiveHandler) MarkStarted(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+
+	archive, ok := h.loadScopedArchive(w, r, id)
+	if !ok {
+		return
+	}
+
+	h.activity.RecordOnce(r.Context(), activity.SeverityInfo, activity.EventArchiveRead,
+		fmt.Sprintf("Started reading archive %q", archive.Title), archiveReadActivityWindow)
+
+	response.NoContent(w)
 }
 
 // mutateScopedArchive resolves the archive under the caller's library scope,

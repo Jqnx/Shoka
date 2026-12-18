@@ -7,7 +7,30 @@ import { db } from '$lib/server/db';
 import { user as userTable } from '$lib/server/db/auth.schema';
 import { admin, username } from 'better-auth/plugins';
 import { ac, ADMIN_ROLE, DEFAULT_ROLE, roles } from '$lib/auth/permissions';
-import { count } from 'drizzle-orm';
+import { APIError } from 'better-auth';
+import { createAuthMiddleware } from 'better-auth/api';
+import { count, eq } from 'drizzle-orm';
+import { activityActor, recordActivity } from '$lib/server/activity';
+
+async function activityUserForSession(userId: string) {
+	try {
+		const [row] = await db
+			.select({
+				id: userTable.id,
+				name: userTable.name,
+				username: userTable.username,
+				email: userTable.email,
+				role: userTable.role
+			})
+			.from(userTable)
+			.where(eq(userTable.id, userId))
+			.limit(1);
+		return row ?? null;
+	} catch (error) {
+		console.error('Failed to look up activity actor', userId, error);
+		return null;
+	}
+}
 
 export const auth = betterAuth({
 	baseURL: env.ORIGIN,
@@ -30,7 +53,81 @@ export const auth = betterAuth({
 					return { data: { ...user, role: ADMIN_ROLE } };
 				}
 			}
+		},
+		session: {
+			create: {
+				after: async (session, ctx) => {
+					const path = ctx?.path;
+					if (
+						path !== '/sign-in/username' &&
+						path !== '/sign-in/email' &&
+						path !== '/sign-up/email'
+					) {
+						return;
+					}
+
+					const row = await activityUserForSession(session.userId);
+					if (!row) return;
+
+					if (path === '/sign-up/email') {
+						const actor = activityActor(row);
+						await recordActivity({
+							type: 'auth.account_registered',
+							severity: 'info',
+							message:
+								row.role === ADMIN_ROLE
+									? 'Created the first administrator account'
+									: `Registered account ${actor.actorName}`,
+							...actor
+						});
+						return;
+					}
+
+					await recordActivity({
+						type: 'auth.signed_in',
+						severity: 'info',
+						message: 'Signed in',
+						...activityActor(row)
+					});
+				}
+			},
+			delete: {
+				before: async (session, ctx) => {
+					if (ctx?.path !== '/sign-out') return;
+
+					const row = await activityUserForSession(session.userId);
+					if (!row) return;
+
+					await recordActivity({
+						type: 'auth.signed_out',
+						severity: 'info',
+						message: 'Signed out',
+						...activityActor(row)
+					});
+				}
+			}
 		}
+	},
+	hooks: {
+		after: createAuthMiddleware(async (ctx) => {
+			if (ctx.path !== '/sign-in/username' && ctx.path !== '/sign-in/email') return;
+			if (!(ctx.context.returned instanceof APIError)) return;
+
+			const body = (ctx.body ?? {}) as { username?: unknown; email?: unknown };
+			const attempted =
+				typeof body.username === 'string' && body.username.trim()
+					? body.username.trim()
+					: typeof body.email === 'string' && body.email.trim()
+						? body.email.trim()
+						: 'unknown';
+
+			await recordActivity({
+				type: 'auth.sign_in_failed',
+				severity: 'warning',
+				message: `Failed sign-in for ${attempted}`,
+				actorName: attempted
+			});
+		})
 	},
 	plugins: [
 		username(),

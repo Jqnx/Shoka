@@ -7,6 +7,7 @@
 		Activity,
 		BookOpen,
 		CopyCheck,
+		History,
 		House,
 		LayoutDashboard,
 		Library,
@@ -28,6 +29,12 @@
 
 	const allManagementLinks: NavLink[] = [
 		{ path: '/admin', label: 'Overview', icon: LayoutDashboard },
+		{
+			path: '/admin/activity',
+			label: 'Activity',
+			icon: History,
+			needs: { activity: ['read'] }
+		},
 		{ path: '/admin/libraries', label: 'Libraries', icon: Library, needs: { library: ['read'] } },
 		{
 			path: '/admin/duplicates',

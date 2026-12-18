@@ -4,6 +4,7 @@ import type { UserWithRole } from 'better-auth/plugins';
 import type { Actions, PageServerLoad } from './$types';
 import type { Library } from '$lib/types';
 import { auth } from '$lib/server/auth';
+import { activityActor, activityUserLabel, recordActivity } from '$lib/server/activity';
 import { db } from '$lib/server/db';
 import { user as userTable } from '$lib/server/db/auth.schema';
 import { eq } from 'drizzle-orm';
@@ -111,6 +112,13 @@ export const actions: Actions = {
 				throw e;
 			}
 
+			await recordActivity({
+				type: 'user.updated',
+				severity: 'info',
+				message: `Updated profile for ${await activityUserLabel(params.id)}`,
+				...activityActor(locals.user!)
+			});
+
 			return { usernameForm: form };
 		});
 	},
@@ -142,6 +150,13 @@ export const actions: Actions = {
 			}
 			throw e;
 		}
+
+		await recordActivity({
+			type: 'user.password_reset',
+			severity: 'warning',
+			message: `Reset password for ${await activityUserLabel(params.id)}`,
+			...activityActor(locals.user!)
+		});
 
 		// Don't echo the applied password back; clearing the fields resets the
 		// form on the client after a successful change.
@@ -188,6 +203,13 @@ export const actions: Actions = {
 				return apiFailure(e, 'Failed to change the role.', 'setRole', userId);
 			}
 
+			await recordActivity({
+				type: 'user.role_changed',
+				severity: 'info',
+				message: `Changed role of ${await activityUserLabel(userId)} to ${role}`,
+				...activityActor(locals.user!)
+			});
+
 			return { action: 'setRole' as const, success: true };
 		});
 	},
@@ -219,6 +241,23 @@ export const actions: Actions = {
 			}
 		} catch (e) {
 			return apiFailure(e, 'Failed to update the ban.', 'setBanned', userId);
+		}
+
+		const label = await activityUserLabel(userId);
+		if (banned) {
+			await recordActivity({
+				type: 'user.banned',
+				severity: 'warning',
+				message: `Banned ${label}`,
+				...activityActor(locals.user!)
+			});
+		} else {
+			await recordActivity({
+				type: 'user.unbanned',
+				severity: 'info',
+				message: `Unbanned ${label}`,
+				...activityActor(locals.user!)
+			});
 		}
 
 		return { action: 'setBanned' as const, success: true };

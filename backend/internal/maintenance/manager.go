@@ -3,6 +3,7 @@
 package maintenance
 
 import (
+	"Shoka/internal/activity"
 	"Shoka/internal/database/sqlc"
 	"Shoka/internal/image"
 	"Shoka/internal/jobs"
@@ -23,16 +24,18 @@ type Manager struct {
 	queue     *jobs.Queue
 	processor *image.Processor
 	log       *slog.Logger
+	activity  *activity.Recorder
 }
 
 // NewManager returns a Manager that reads schedules through queries, checks
 // cover state through processor, and enqueues per-archive jobs on queue.
-func NewManager(queries *sqlc.Queries, queue *jobs.Queue, processor *image.Processor, log *slog.Logger) *Manager {
+func NewManager(queries *sqlc.Queries, queue *jobs.Queue, processor *image.Processor, log *slog.Logger, recorder *activity.Recorder) *Manager {
 	return &Manager{
 		queries:   queries,
 		queue:     queue,
 		processor: processor,
 		log:       log.With("component", "maintenance_manager"),
+		activity:  recorder,
 	}
 }
 
@@ -147,6 +150,14 @@ func (m *Manager) RunTask(ctx context.Context, task string, force bool) error {
 
 	if err := m.queries.MarkMaintenanceTaskRun(ctx, task); err != nil {
 		m.log.Error("failed to record maintenance run", "task", task, "error", err)
+	}
+
+	if task == jobs.JobTypeCover {
+		m.activity.Record(ctx, activity.SeverityInfo, activity.EventMaintenanceCovers,
+			fmt.Sprintf("Queued cover generation for %d archives", enqueued))
+	} else {
+		m.activity.Record(ctx, activity.SeverityInfo, activity.EventMaintenancePHashes,
+			fmt.Sprintf("Queued perceptual hashing for %d archives", enqueued))
 	}
 
 	return nil

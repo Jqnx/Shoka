@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"Shoka/internal/activity"
 	"Shoka/internal/api/response"
 	"Shoka/internal/database"
 	"Shoka/internal/database/sqlc"
@@ -18,18 +19,20 @@ const accessSaveFailure = "failed to save library access"
 // UserAccessHandler manages the per-user library allowlist. Every endpoint is
 // admin-only; the access list of an admin is inert because admins bypass it.
 type UserAccessHandler struct {
-	queries *sqlc.Queries
-	db      *sql.DB
-	logger  *slog.Logger
+	queries  *sqlc.Queries
+	db       *sql.DB
+	logger   *slog.Logger
+	activity *activity.Recorder
 }
 
 // NewUserAccessHandler returns a UserAccessHandler backed by the given
 // queries, database, and logger.
-func NewUserAccessHandler(queries *sqlc.Queries, db *sql.DB, logger *slog.Logger) *UserAccessHandler {
+func NewUserAccessHandler(queries *sqlc.Queries, db *sql.DB, logger *slog.Logger, recorder *activity.Recorder) *UserAccessHandler {
 	return &UserAccessHandler{
-		queries: queries,
-		db:      db,
-		logger:  logger.With("handler", "user_access"),
+		queries:  queries,
+		db:       db,
+		logger:   logger.With("handler", "user_access"),
+		activity: recorder,
 	}
 }
 
@@ -217,6 +220,9 @@ func (h *UserAccessHandler) SetLibraryAccess(w http.ResponseWriter, r *http.Requ
 	if !h.validateLibraries(w, r, ids) || !h.replaceAccess(w, r, id, ids) {
 		return
 	}
+
+	h.activity.Record(r.Context(), activity.SeverityInfo, activity.EventUserLibraryAccessUpdate,
+		"Updated library access for "+database.UserLabel(r.Context(), h.db, id))
 
 	response.JSON(w, http.StatusOK, LibraryAccessResponse{UserID: id, LibraryIDs: ids})
 }

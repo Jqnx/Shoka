@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"Shoka/internal/activity"
 	"Shoka/internal/api/response"
 	"Shoka/internal/auth"
 	"Shoka/internal/database"
@@ -49,6 +50,7 @@ type AudioHandler struct {
 	broadcaster *events.ThumbnailBroadcaster
 	pipeline    *metadata.Pipeline
 	logger      *slog.Logger
+	activity    *activity.Recorder
 }
 
 // NewAudioHandler returns an AudioHandler backed by queries, db, the shared
@@ -63,6 +65,7 @@ func NewAudioHandler(
 	broadcaster *events.ThumbnailBroadcaster,
 	pipeline *metadata.Pipeline,
 	log *slog.Logger,
+	recorder *activity.Recorder,
 ) *AudioHandler {
 	return &AudioHandler{
 		queries:     queries,
@@ -73,6 +76,7 @@ func NewAudioHandler(
 		broadcaster: broadcaster,
 		pipeline:    pipeline,
 		logger:      log.With("handler", "audio"),
+		activity:    recorder,
 	}
 }
 
@@ -1716,13 +1720,29 @@ func (h *AudioHandler) GetFavoriteImageIndices(w http.ResponseWriter, r *http.Re
 //	@Failure		500	{object}	response.Error
 //	@Router			/api/audio/{id}/started [put]
 func (h *AudioHandler) MarkStarted(w http.ResponseWriter, r *http.Request) {
-	h.mutateScopedAudio(w, r, "mark audio started failed", "failed to record playback start",
-		func(id, userID string) error {
-			return h.queries.MarkAudioStarted(r.Context(), sqlc.MarkAudioStartedParams{
-				AudioID: id,
-				UserID:  userID,
-			})
-		})
+	id := chi.URLParam(r, "id")
+
+	audio, ok := h.loadScopedAudio(w, r, id)
+	if !ok {
+		return
+	}
+
+	userID := auth.UserIDFromContext(r.Context())
+
+	if err := h.queries.MarkAudioStarted(r.Context(), sqlc.MarkAudioStartedParams{
+		AudioID: id,
+		UserID:  userID,
+	}); err != nil {
+		h.logger.Error("mark audio started failed", "id", id, "error", err)
+		response.InternalError(w, "failed to record playback start")
+
+		return
+	}
+
+	h.activity.Record(r.Context(), activity.SeverityInfo, activity.EventAudioListened,
+		fmt.Sprintf("Started listening to audio work %q", audio.Title))
+
+	response.NoContent(w)
 }
 
 // MarkPlayed godoc

@@ -168,7 +168,7 @@ func newAudioGalleryHandler(t *testing.T) audioGalleryFixture {
 	queue := jobs.NewQueue(queries, logger)
 
 	return audioGalleryFixture{
-		handler:     NewAudioHandler(queries, db, processor, cache, queue, broadcaster, nil, logger),
+		handler:     NewAudioHandler(queries, db, processor, cache, queue, broadcaster, nil, logger, nil),
 		db:          db,
 		processor:   processor,
 		folder:      folder,

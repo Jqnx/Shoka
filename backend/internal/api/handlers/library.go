@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"Shoka/internal/activity"
 	"Shoka/internal/api/response"
 	"Shoka/internal/auth"
 	"Shoka/internal/database"
@@ -51,12 +52,13 @@ type LibraryHandler struct {
 	processor *image.Processor
 	pipeline  *metadata.Pipeline
 	logger    *slog.Logger
+	activity  *activity.Recorder
 }
 
 // NewLibraryHandler returns a LibraryHandler backed by queries, the job
 // queue, the library manager, the image processor that owns the per-archive
 // cache directories, and the metadata pipeline that owns source ordering.
-func NewLibraryHandler(queries *sqlc.Queries, db *sql.DB, queue *jobs.Queue, manager *library.Manager, processor *image.Processor, pipeline *metadata.Pipeline, log *slog.Logger) *LibraryHandler {
+func NewLibraryHandler(queries *sqlc.Queries, db *sql.DB, queue *jobs.Queue, manager *library.Manager, processor *image.Processor, pipeline *metadata.Pipeline, log *slog.Logger, recorder *activity.Recorder) *LibraryHandler {
 	return &LibraryHandler{
 		queries:   queries,
 		db:        db,
@@ -65,6 +67,7 @@ func NewLibraryHandler(queries *sqlc.Queries, db *sql.DB, queue *jobs.Queue, man
 		processor: processor,
 		pipeline:  pipeline,
 		logger:    log.With("handler", "library"),
+		activity:  recorder,
 	}
 }
 
@@ -211,6 +214,9 @@ func (h *LibraryHandler) CreateLibrary(w http.ResponseWriter, r *http.Request) {
 	if err := h.queue.EnqueueOnce(r.Context(), jobs.JobTypeScan, jobs.ScanPayload{LibraryID: lib.ID}); err != nil {
 		h.logger.Error("enqueue initial scan failed", "library_id", lib.ID, "error", err)
 	}
+
+	h.activity.Record(r.Context(), activity.SeverityInfo, activity.EventLibraryCreated,
+		fmt.Sprintf("Created library %q", lib.Name))
 
 	response.JSON(w, http.StatusCreated, toLibraryResponse(lib))
 }
@@ -364,6 +370,9 @@ func (h *LibraryHandler) UpdateLibrary(w http.ResponseWriter, r *http.Request) {
 
 	h.manager.OnLibraryChanged(updated)
 
+	h.activity.Record(r.Context(), activity.SeverityInfo, activity.EventLibraryUpdated,
+		fmt.Sprintf("Updated library %q", updated.Name))
+
 	response.JSON(w, http.StatusOK, toLibraryResponse(updated))
 }
 
@@ -381,7 +390,8 @@ func (h *LibraryHandler) UpdateLibrary(w http.ResponseWriter, r *http.Request) {
 func (h *LibraryHandler) DeleteLibrary(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
-	if _, err := h.queries.GetLibraryByID(r.Context(), id); err != nil {
+	lib, err := h.queries.GetLibraryByID(r.Context(), id)
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			response.NotFound(w, "library not found")
 			return
@@ -415,6 +425,9 @@ func (h *LibraryHandler) DeleteLibrary(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.manager.OnLibraryDeleted(id)
+
+	h.activity.Record(r.Context(), activity.SeverityWarning, activity.EventLibraryDeleted,
+		fmt.Sprintf("Deleted library %q", lib.Name))
 
 	response.NoContent(w)
 }
@@ -508,6 +521,8 @@ func (h *LibraryHandler) GenerateLibraryCovers(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	enqueued := 0
+
 	for _, a := range archives {
 		if err := h.queue.Enqueue(r.Context(), jobs.JobTypeCover, jobs.CoverPayload{
 			ArchiveID: a.ID,
@@ -515,8 +530,14 @@ func (h *LibraryHandler) GenerateLibraryCovers(w http.ResponseWriter, r *http.Re
 			PageIndex: int(a.CoverPage),
 		}); err != nil {
 			h.logger.Error("enqueue cover job failed", "archive_id", a.ID, "error", err)
+			continue
 		}
+
+		enqueued++
 	}
+
+	h.activity.Record(r.Context(), activity.SeverityInfo, activity.EventMaintenanceCovers,
+		fmt.Sprintf("Queued cover generation for %d archives", enqueued))
 
 	response.NoContent(w)
 }
@@ -674,6 +695,14 @@ func (h *LibraryHandler) UpdateLibrarySource(w http.ResponseWriter, r *http.Requ
 
 		return
 	}
+
+	libraryName := id
+	if lib, err := h.queries.GetLibraryByID(r.Context(), id); err == nil {
+		libraryName = lib.Name
+	}
+
+	h.activity.Record(r.Context(), activity.SeverityInfo, activity.EventLibraryUpdated,
+		fmt.Sprintf("Updated source settings for library %q", libraryName))
 
 	response.JSON(w, http.StatusOK, librarySourceResponse(row))
 }

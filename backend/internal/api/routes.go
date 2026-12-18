@@ -51,6 +51,7 @@ type apiHandlers struct {
 	readerSettings *handlers.ReaderSettingsHandler
 	search         *handlers.SearchHandler
 	userAccess     *handlers.UserAccessHandler
+	activity       *handlers.ActivityHandler
 }
 
 // newAPIHandlers constructs one handler per route area from the server's
@@ -58,22 +59,23 @@ type apiHandlers struct {
 func (s *Server) newAPIHandlers() apiHandlers {
 	return apiHandlers{
 		test:           handlers.NewTestHandler(s.Queries, s.Processor, s.Log),
-		archive:        handlers.NewArchiveHandler(s.Queries, s.DB, s.Log, s.Processor, s.Cache, s.Queue, s.Thumbnails, s.Pipeline),
+		archive:        handlers.NewArchiveHandler(s.Queries, s.DB, s.Log, s.Processor, s.Cache, s.Queue, s.Thumbnails, s.Pipeline, s.Activity),
 		metadata:       handlers.NewMetadataHandler(s.Queries, s.DB, s.Pipeline, s.Processor, s.Log),
 		admin:          handlers.NewAdminHandler(s.Queries, s.Maintenance, s.Log),
 		job:            handlers.NewJobHandler(s.Queries, s.Log),
-		library:        handlers.NewLibraryHandler(s.Queries, s.DB, s.Queue, s.Libraries, s.Processor, s.Pipeline, s.Log),
+		library:        handlers.NewLibraryHandler(s.Queries, s.DB, s.Queue, s.Libraries, s.Processor, s.Pipeline, s.Log, s.Activity),
 		tag:            handlers.NewTagHandler(s.Queries, s.Log, s.Processor),
 		character:      handlers.NewCharacterHandler(s.Queries, s.Log, s.Processor),
 		parody:         handlers.NewParodyHandler(s.Queries, s.Log, s.Processor),
 		circle:         handlers.NewCircleHandler(s.Queries, s.DB, s.Log, s.Processor),
 		artist:         handlers.NewArtistHandler(s.Queries, s.DB, s.Log, s.Processor),
-		audio:          handlers.NewAudioHandler(s.Queries, s.DB, s.Processor, s.Cache, s.Queue, s.Thumbnails, s.Pipeline, s.Log),
+		audio:          handlers.NewAudioHandler(s.Queries, s.DB, s.Processor, s.Cache, s.Queue, s.Thumbnails, s.Pipeline, s.Log, s.Activity),
 		voiceActor:     handlers.NewVoiceActorHandler(s.Queries, s.Log),
 		favorite:       handlers.NewFavoriteHandler(s.Queries, s.Log),
 		readerSettings: handlers.NewReaderSettingsHandler(s.Queries, s.Log),
 		search:         handlers.NewSearchHandler(s.Queries, s.DB, s.Processor, s.Log),
-		userAccess:     handlers.NewUserAccessHandler(s.Queries, s.DB, s.Log),
+		userAccess:     handlers.NewUserAccessHandler(s.Queries, s.DB, s.Log, s.Activity),
+		activity:       handlers.NewActivityHandler(s.Queries, s.Log),
 	}
 }
 
@@ -246,6 +248,7 @@ func mountArchiveDetailRoutes(r chi.Router, h apiHandlers) {
 		r.Get("/pages/{index}/thumbnail", h.archive.GetPageThumbnail)
 		r.With(requirePermission(auth.ArchiveThumbnail)).Post("/thumbnails", h.archive.GenerateThumbnails)
 		r.Get("/thumbnails/events", h.archive.StreamThumbnailEvents)
+		r.Put("/started", h.archive.MarkStarted)
 		r.Put("/progress", h.archive.UpdateProgress)
 		r.Delete("/progress", h.archive.DeleteProgress)
 		r.Put("/favorite", h.archive.AddFavorite)
@@ -278,6 +281,7 @@ func mountAdminRoutes(r chi.Router, h apiHandlers) {
 		r.With(requirePermission(auth.MaintenanceRead)).Get("/duplicates", h.admin.GetDuplicates)
 		r.With(requirePermission(auth.JobRead)).Get("/jobs", h.job.GetJobs)
 		r.With(requirePermission(auth.JobRead)).Get("/jobs/events", h.job.StreamJobEvents)
+		r.With(requirePermission(auth.ActivityRead)).Get("/activity", h.activity.GetActivity)
 
 		r.Route("/users/{id}", func(r chi.Router) {
 			r.With(requirePermission(auth.UserGet)).Get("/library-access", h.userAccess.GetLibraryAccess)

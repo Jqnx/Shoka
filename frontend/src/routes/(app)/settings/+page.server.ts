@@ -2,6 +2,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { fail, type Cookies } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
 import { auth } from '$lib/server/auth';
+import { activityActor, recordActivity } from '$lib/server/activity';
 import { APIError } from 'better-auth';
 import { setError, superValidate } from 'sveltekit-superforms';
 import { zod4 } from 'sveltekit-superforms/adapters';
@@ -214,6 +215,13 @@ export const actions: Actions = {
 			}
 			throw e;
 		}
+
+		await recordActivity({
+			type: 'auth.password_changed',
+			severity: 'info',
+			message: 'Changed password',
+			...activityActor(event.locals.user!)
+		});
 
 		// Don't echo the submitted password values back once they've actually
 		// been applied - only the (now stale) validated shape is needed to
