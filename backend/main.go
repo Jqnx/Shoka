@@ -29,7 +29,6 @@ import (
 // @title Shoka API
 // @version 1.0
 // @description Self-hosted doujinshi library manager API
-// @host localhost:8080
 // @BasePath /
 // @securityDefinitions.apikey BearerAuth
 // @in header

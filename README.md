@@ -28,9 +28,8 @@ Shoka is a self-hosted home for your doujinshi and voice-work collection.
   editor.
 - **Multi-user.** Separate accounts with an admin role, per-user library access,
   avatars, and personal reader settings.
-- **API.** A REST API for the library, with Swagger docs at `/docs` when the
-  backend port is reachable (e.g. `localhost:8080` in development; the web UI
-  does not proxy it).
+- **API.** A REST API for the library, with Swagger docs at `/docs` (proxied
+  through the web UI to the Go backend).
 
 ## Quick start
 
