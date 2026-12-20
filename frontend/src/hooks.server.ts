@@ -9,12 +9,24 @@ import { isSignupEnabled } from '$lib/server/instance-settings';
 
 const BACKEND = 'http://localhost:8080';
 
-// Every /api/* request (except /api/auth/*) is proxied to the Go backend. Any
-// frontend-only endpoint must NOT live under /api/ - use a form action instead.
+// Every /api/* request (except /api/auth/*) and the Go Swagger docs under
+// /docs are proxied to the Go backend. Any frontend-only endpoint must NOT
+// live under those prefixes - use a form action instead.
 const handleProxy: Handle = async ({ event, resolve }) => {
 	const { pathname } = event.url;
 
-	if (pathname.startsWith('/api/') && !pathname.startsWith('/api/auth/')) {
+	// SvelteKit strips trailing slashes before hooks run, so redirect straight
+	// to index.html rather than /docs/ (which would normalize back to /docs).
+	if (pathname === '/docs') {
+		return new Response(null, {
+			status: 308,
+			headers: { location: `/docs/index.html${event.url.search}` }
+		});
+	}
+
+	const isApi = pathname.startsWith('/api/') && !pathname.startsWith('/api/auth/');
+
+	if (isApi || pathname.startsWith('/docs/')) {
 		const url = new URL(pathname + event.url.search, BACKEND);
 		const headers = new Headers(event.request.headers);
 		headers.delete('host');
