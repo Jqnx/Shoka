@@ -39,8 +39,11 @@ values outrank anything scraped.
 | `Web` | Source links (space-separated URLs) |
 
 The source takes no configuration. Saving metadata from the UI writes a
-`ComicInfo.xml` back into the archive; for RAR and 7z archives that operation
-rewrites the container as `.cbz` (see the warning in the README's Quick start).
+`ComicInfo.xml` into the archive at its root without changing the archive
+format: ZIP is updated natively, 7z uses `7zz`/`7z`, and RAR uses RARLAB's
+`rar` executable. See the README's "Writing metadata to 7z and RAR archives"
+section for installing the RAR executable; a missing tool leaves the archive
+untouched.
 
 ## Filename
 

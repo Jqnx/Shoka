@@ -1890,7 +1890,7 @@ const docTemplate = `{
         },
         "/api/archives/{id}/metadata/save": {
             "post": {
-                "description": "Writes current metadata as ComicInfo.xml into the archive file",
+                "description": "Writes current metadata as ComicInfo.xml into the archive while preserving its format",
                 "tags": [
                     "metadata"
                 ],

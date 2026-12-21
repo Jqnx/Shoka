@@ -787,29 +787,3 @@ func (q *Queries) UpdateArchivePHashes(ctx context.Context, arg UpdateArchivePHa
 	)
 	return err
 }
-
-const updateFilePath = `-- name: UpdateFilePath :exec
-update archive
-set file_path = ?,
-    file_size = ?,
-    mod_time = ?,
-    updated_at = datetime('now')
-where id = ?
-`
-
-type UpdateFilePathParams struct {
-	FilePath string    `json:"file_path"`
-	FileSize int64     `json:"file_size"`
-	ModTime  time.Time `json:"mod_time"`
-	ID       string    `json:"id"`
-}
-
-func (q *Queries) UpdateFilePath(ctx context.Context, arg UpdateFilePathParams) error {
-	_, err := q.db.ExecContext(ctx, updateFilePath,
-		arg.FilePath,
-		arg.FileSize,
-		arg.ModTime,
-		arg.ID,
-	)
-	return err
-}

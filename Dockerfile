@@ -91,6 +91,7 @@ FROM node-base AS runtime
 # remapped PUID/PGID; tini reaps the two supervised children.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
+      7zip \
       ca-certificates \
       ffmpeg \
       gosu \

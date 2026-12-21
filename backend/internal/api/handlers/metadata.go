@@ -9,12 +9,14 @@ import (
 	"Shoka/internal/library/archive"
 	"Shoka/internal/metadata"
 	"Shoka/internal/metadata/sources"
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -157,7 +159,7 @@ func (h *MetadataHandler) FetchMetadataFromSource(w http.ResponseWriter, r *http
 // SaveMetadataToFile godoc
 //
 //	@Summary		Save metadata to archive
-//	@Description	Writes current metadata as ComicInfo.xml into the archive file
+//	@Description	Writes current metadata as ComicInfo.xml into the archive while preserving its format
 //	@Tags			metadata
 //	@Param			id	path	string	true	"Archive ID"
 //	@Success		204
@@ -194,22 +196,23 @@ func (h *MetadataHandler) SaveMetadataToFile(w http.ResponseWriter, r *http.Requ
 	}
 	defer func() { _ = a.Close() }()
 
-	if err := a.WriteFile("ComicInfo.xml", data); err != nil {
+	if err := a.WriteFile(r.Context(), "ComicInfo.xml", data); err != nil {
 		response.UnprocessableEntity(w, err.Error())
 		return
 	}
 
-	// if the archive path changed (RAR → CBZ conversion) update the DB
-	if updatedPath := a.Path(); updatedPath != arch.FilePath {
-		info, _ := os.Stat(updatedPath)
+	if info, err := os.Stat(arch.FilePath); err != nil {
+		h.logger.Warn("stat archive after metadata save failed", "id", id, "path", arch.FilePath, "error", err)
+	} else {
+		updateCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+		defer cancel()
 
-		if err := h.queries.UpdateFilePath(r.Context(), sqlc.UpdateFilePathParams{
+		if err := h.queries.UpdateArchiveMeta(updateCtx, sqlc.UpdateArchiveMetaParams{
 			ID:       id,
-			FilePath: updatedPath,
 			FileSize: info.Size(),
 			ModTime:  info.ModTime(),
 		}); err != nil {
-			h.logger.Error("update archive file path failed", "id", id, "error", err)
+			h.logger.Error("update archive metadata failed", "id", id, "error", err)
 		}
 	}
 

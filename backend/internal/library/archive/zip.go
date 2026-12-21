@@ -2,12 +2,10 @@ package archive
 
 import (
 	"archive/zip"
-	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-	"strings"
 )
 
 // zipArchive implements the Archive interface.
@@ -25,9 +23,6 @@ func openZip(path string) (Archive, error) {
 
 	return &zipArchive{reader: r, path: path}, nil
 }
-
-// Path() returns the path to the zip.
-func (z *zipArchive) Path() string { return z.path }
 
 // Pages() returns a sorted list of all pages in the zip.
 func (z *zipArchive) Pages() ([]Page, error) {
@@ -61,42 +56,123 @@ func (z *zipArchive) Extract(page Page) (io.ReadCloser, error) {
 	return nil, fmt.Errorf("page not found in archive: %s", page.Filename)
 }
 
-// ReadFile() returns the contents of a file.
+// ReadFile() returns the contents of a file, preferring an exact root path
+// over a nested entry with the same basename.
 func (z *zipArchive) ReadFile(file string) ([]byte, error) {
-	lowerFile := strings.ToLower(file)
-	for _, f := range z.reader.File {
-		name := strings.ToLower(filepath.Base(f.Name))
-		if name == lowerFile {
-			rc, err := f.Open()
-			if err != nil {
-				return nil, err
-			}
-			defer func() { _ = rc.Close() }()
-
-			return io.ReadAll(rc)
-		}
-	}
-
-	return nil, nil
+	return readFilePreferExact(
+		len(z.reader.File),
+		func(i int) string { return z.reader.File[i].Name },
+		func(i int) (io.ReadCloser, error) { return z.reader.File[i].Open() },
+		file,
+	)
 }
 
-// WriteFile() adds a new file to the archive.
-func (z *zipArchive) WriteFile(name string, data []byte) error {
-	var buf bytes.Buffer
-
-	w := zip.NewWriter(&buf)
-
-	for _, f := range z.reader.File {
-		if strings.EqualFold(filepath.Base(f.Name), name) {
-			continue
-		}
-
-		if err := copyZipEntry(w, f); err != nil {
-			return err
-		}
+// WriteFile() rewrites the zip with a root metadata entry, replacing only an
+// exact root match and preserving nested entries with the same basename.
+func (z *zipArchive) WriteFile(ctx context.Context, name string, data []byte) error {
+	if err := validateRootEntryName(name); err != nil {
+		return err
 	}
 
-	// write the new file at the root of the archive
+	state, err := zipStateEntries(z.reader.File)
+	if err != nil {
+		return err
+	}
+
+	original, _, err := collectArchiveState(state, "", 0)
+	if err != nil {
+		return err
+	}
+
+	tmpDir, tmpPath, err := tempArchivePath(z.path, ".zip")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+
+	mode, err := archiveMode(z.path)
+	if err != nil {
+		return err
+	}
+
+	if err := writeZipArchive(ctx, tmpPath, z.reader.File, name, data); err != nil {
+		return err
+	}
+
+	updated, metadata, err := readZipState(tmpPath, name, int64(len(data)))
+	if err != nil {
+		return fmt.Errorf("validate zip archive: %w", err)
+	}
+
+	if err := validateArchiveEntries(original, updated, name, metadata, data); err != nil {
+		return fmt.Errorf("validate zip archive: %w", err)
+	}
+
+	return z.replaceArchive(ctx, tmpPath, mode)
+}
+
+func (z *zipArchive) replaceArchive(ctx context.Context, tmpPath string, mode os.FileMode) error {
+	return replaceArchiveFile(ctx, tmpPath, z.path, "zip", mode, z.reader, zip.OpenReader, func(r *zip.ReadCloser) {
+		z.reader = r
+	})
+}
+
+func zipStateEntries(files []*zip.File) ([]archiveStateEntry, error) {
+	entries := make([]archiveStateEntry, 0, len(files))
+
+	for _, f := range files {
+		if f.UncompressedSize64 > uint64(maxInt64) {
+			return nil, fmt.Errorf("entry %s size overflows int64", f.Name)
+		}
+
+		entries = append(entries, archiveStateEntry{
+			name:  f.Name,
+			size:  int64(f.UncompressedSize64),
+			isDir: f.FileInfo().IsDir(),
+			open:  f.Open,
+		})
+	}
+
+	return entries, nil
+}
+
+func readZipState(path, metadataName string, metadataLimit int64) ([]archiveEntry, [][]byte, error) {
+	r, err := zip.OpenReader(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open temp zip: %w", err)
+	}
+	defer func() { _ = r.Close() }()
+
+	state, err := zipStateEntries(r.File)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return collectArchiveState(state, metadataName, metadataLimit)
+}
+
+func writeZipArchive(ctx context.Context, path string, files []*zip.File, name string, data []byte) (err error) {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("write zip archive: %w", err)
+	}
+
+	//nolint:gosec // archive paths come from the user's library
+	dst, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("create temp zip: %w", err)
+	}
+	defer func() {
+		if closeErr := dst.Close(); err == nil && closeErr != nil {
+			err = fmt.Errorf("close temp zip: %w", closeErr)
+		}
+	}()
+
+	w := zip.NewWriter(dst)
+
+	if err := writeZipEntries(ctx, w, files, name); err != nil {
+		return err
+	}
+
 	fw, err := w.Create(name)
 	if err != nil {
 		return fmt.Errorf("create %s: %w", name, err)
@@ -110,38 +186,38 @@ func (z *zipArchive) WriteFile(name string, data []byte) error {
 		return fmt.Errorf("close zip writer: %w", err)
 	}
 
-	// close the reader before overwriting the file
-	if err := z.reader.Close(); err != nil {
-		return fmt.Errorf("close zip reader: %w", err)
+	return nil
+}
+
+func writeZipEntries(ctx context.Context, w *zip.Writer, files []*zip.File, name string) error {
+	for _, f := range files {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("write zip archive: %w", err)
+		}
+
+		if isRootMetadataName(f.Name, name) {
+			continue
+		}
+
+		if err := copyZipEntry(ctx, w, f); err != nil {
+			return err
+		}
 	}
 
-	// write atomically — write to a temp file then rename
-	// this ensures the original is never left in a corrupted state
-	tmp := z.path + ".tmp"
-	//nolint:gosec // library archive file, deliberately group/other-readable so the frontend process can serve it
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
-		return fmt.Errorf("write temp file: %w", err)
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("write zip archive: %w", err)
 	}
-
-	if err := os.Rename(tmp, z.path); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("replace archive: %w", err)
-	}
-
-	// re-open the reader so the archive remains usable after writing
-	r, err := zip.OpenReader(z.path)
-	if err != nil {
-		return fmt.Errorf("reopen archive: %w", err)
-	}
-
-	z.reader = r
 
 	return nil
 }
 
 // copyZipEntry copies one existing entry from the source archive into the new
 // zip writer, bounding how much it may decompress.
-func copyZipEntry(w *zip.Writer, f *zip.File) error {
+func copyZipEntry(ctx context.Context, w *zip.Writer, f *zip.File) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("write zip archive: %w", err)
+	}
+
 	rc, err := f.Open()
 	if err != nil {
 		return fmt.Errorf("open entry %s: %w", f.Name, err)
@@ -161,7 +237,7 @@ func copyZipEntry(w *zip.Writer, f *zip.File) error {
 		return fmt.Errorf("create entry %s: %w", f.Name, err)
 	}
 
-	return copyArchiveEntry(fw, rc, f.Name)
+	return copyArchiveEntry(ctx, fw, rc, f.Name)
 }
 
 func (z *zipArchive) Close() error {

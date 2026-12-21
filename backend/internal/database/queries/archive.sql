@@ -110,14 +110,6 @@ set
     updated_at = datetime('now')
 where id = ?;
 
--- name: UpdateFilePath :exec
-update archive
-set file_path = ?,
-    file_size = ?,
-    mod_time = ?,
-    updated_at = datetime('now')
-where id = ?;
-
 -- name: UpdateArchiveCoverPage :exec
 -- cover_page is presentation state, not metadata - deliberately its own
 -- query rather than folded into UpdateArchive, so a metadata source fetch

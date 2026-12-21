@@ -4,6 +4,8 @@
 package archive
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 
@@ -13,7 +15,7 @@ import (
 var (
 	zipMimes      = []string{"application/zip", "application/x-zip", "application/x-zip-compressed"}
 	sevenZipMimes = []string{"application/x-7z-compressed"}
-	rarMimes      = []string{"application/x-rar", "application/x-rar-compressed"}
+	rarMimes      = []string{"application/vnd.rar", "application/x-rar", "application/x-rar-compressed"}
 )
 
 // maxArchiveEntrySize bounds how large a single entry may decompress to when
@@ -22,9 +24,9 @@ var (
 const maxArchiveEntrySize = 512 << 20
 
 // copyArchiveEntry copies a single archive entry into dst, rejecting entries
-// that decompress to more than maxArchiveEntrySize.
-func copyArchiveEntry(dst io.Writer, src io.Reader, name string) error {
-	n, err := io.Copy(dst, io.LimitReader(src, maxArchiveEntrySize+1))
+// that decompress to more than maxArchiveEntrySize and observing ctx.
+func copyArchiveEntry(ctx context.Context, dst io.Writer, src io.Reader, name string) error {
+	n, err := copyWithContext(ctx, dst, io.LimitReader(src, maxArchiveEntrySize+1))
 	if err != nil {
 		return fmt.Errorf("copy entry %s: %w", name, err)
 	}
@@ -34,6 +36,40 @@ func copyArchiveEntry(dst io.Writer, src io.Reader, name string) error {
 	}
 
 	return nil
+}
+
+func copyWithContext(ctx context.Context, dst io.Writer, src io.Reader) (int64, error) {
+	buf := make([]byte, 64*1024)
+
+	var written int64
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return written, err
+		}
+
+		nr, readErr := src.Read(buf)
+		if nr > 0 {
+			nw, writeErr := dst.Write(buf[:nr])
+			written += int64(nw)
+
+			if writeErr != nil {
+				return written, writeErr
+			}
+
+			if nw != nr {
+				return written, io.ErrShortWrite
+			}
+		}
+
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				return written, ctx.Err()
+			}
+
+			return written, readErr
+		}
+	}
 }
 
 // Page describes one image entry inside an archive: the entry's filename,
@@ -49,11 +85,10 @@ type Page struct {
 // It lists and extracts pages, reads and rewrites individual entries, and
 // releases the underlying reader through Close.
 type Archive interface {
-	Path() string
 	Pages() ([]Page, error)
 	Extract(page Page) (io.ReadCloser, error)
 	ReadFile(file string) ([]byte, error)
-	WriteFile(name string, data []byte) error
+	WriteFile(ctx context.Context, name string, data []byte) error
 	Close() error
 }
 
