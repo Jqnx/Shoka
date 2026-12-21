@@ -20,6 +20,8 @@
 		has_phash: string;
 		// '' or the caller's exact star rating ('1'-'5').
 		rating: string;
+		// '' or one of unread, in_progress, completed.
+		read_status: string;
 		category: string;
 		language: string;
 		tag: string[];
@@ -52,6 +54,7 @@
 	const hasActiveFilters = $derived(
 		filters.has_phash !== '' ||
 			filters.rating !== '' ||
+			filters.read_status !== '' ||
 			filters.category !== '' ||
 			filters.language !== '' ||
 			filters.artist.length > 0 ||
@@ -74,6 +77,16 @@
 	];
 	const phashLabel = $derived(
 		phashOptions.find((o) => o.value === (filters.has_phash || ANY))?.label ?? 'Any'
+	);
+
+	const readStatusOptions = [
+		{ value: ANY, label: 'Any status' },
+		{ value: 'unread', label: 'Unread' },
+		{ value: 'in_progress', label: 'In progress' },
+		{ value: 'completed', label: 'Completed' }
+	];
+	const readStatusLabel = $derived(
+		readStatusOptions.find((o) => o.value === (filters.read_status || ANY))?.label ?? 'Any status'
 	);
 
 	const categoryOptions = $derived([
@@ -125,6 +138,7 @@
 		for (const key of [
 			'has_phash',
 			'rating',
+			'read_status',
 			'category',
 			'language',
 			'tag',
@@ -314,6 +328,27 @@
 						</button>
 					{/each}
 				</div>
+			</Sidebar.GroupContent>
+		</Sidebar.Group>
+
+		<Separator />
+
+		<!-- Read status -->
+		<Sidebar.Group class="p-0">
+			<Sidebar.GroupLabel class="px-0">Read status</Sidebar.GroupLabel>
+			<Sidebar.GroupContent class="mt-1">
+				<Select.Root
+					type="single"
+					value={filters.read_status || ANY}
+					onValueChange={(v) => setParam('read_status', v)}
+				>
+					<Select.Trigger class="w-full">{readStatusLabel}</Select.Trigger>
+					<Select.Content>
+						{#each readStatusOptions as opt (opt.value)}
+							<Select.Item value={opt.value} label={opt.label}>{opt.label}</Select.Item>
+						{/each}
+					</Select.Content>
+				</Select.Root>
 			</Sidebar.GroupContent>
 		</Sidebar.Group>
 

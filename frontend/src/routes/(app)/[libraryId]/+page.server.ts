@@ -34,10 +34,15 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 	// library URL; only the data and the rendered view differ.
 	if (library.type === 'audio') {
 		const rawRating = url.searchParams.get('rating') ?? '';
+		const rawPlayStatus = url.searchParams.get('play_status') ?? '';
+		const playStatus = ['unplayed', 'in_progress', 'finished'].includes(rawPlayStatus)
+			? rawPlayStatus
+			: '';
 		const filters = {
 			q: url.searchParams.get('q') ?? '',
 			favorites: url.searchParams.get('favorites') === 'true' ? 'true' : '',
 			rating: /^[1-5]$/.test(rawRating) ? rawRating : '',
+			play_status: playStatus,
 			sort: url.searchParams.get('sort') ?? '',
 			tag: url.searchParams.getAll('tag'),
 			artist: url.searchParams.getAll('artist'),
@@ -53,6 +58,7 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 		if (filters.q) audioParams.set('q', filters.q);
 		if (filters.favorites) audioParams.set('favorites', filters.favorites);
 		if (filters.rating) audioParams.set('rating', filters.rating);
+		if (filters.play_status) audioParams.set('play_status', filters.play_status);
 		if (filters.sort) audioParams.set('sort', filters.sort);
 		for (const tag of filters.tag) audioParams.append('tag', tag);
 		for (const artist of filters.artist) audioParams.append('artist', artist);
@@ -122,10 +128,16 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 	const rawRating = url.searchParams.get('rating') ?? '';
 	const rating = /^[1-5]$/.test(rawRating) ? rawRating : '';
 
+	const rawReadStatus = url.searchParams.get('read_status') ?? '';
+	const readStatus = ['unread', 'in_progress', 'completed'].includes(rawReadStatus)
+		? rawReadStatus
+		: '';
+
 	const filters = {
 		q: url.searchParams.get('q') ?? '',
 		has_phash: hasPHash,
 		rating,
+		read_status: readStatus,
 		sort: url.searchParams.get('sort') ?? '',
 		category: url.searchParams.get('category') ?? '',
 		language: url.searchParams.get('language') ?? '',
@@ -144,6 +156,7 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 	if (filters.q) archiveParams.set('q', filters.q);
 	if (filters.has_phash) archiveParams.set('has_phash', filters.has_phash);
 	if (filters.rating) archiveParams.set('rating', filters.rating);
+	if (filters.read_status) archiveParams.set('read_status', filters.read_status);
 	if (filters.sort) archiveParams.set('sort', filters.sort);
 	if (filters.category) archiveParams.set('category', filters.category);
 	if (filters.language) archiveParams.set('language', filters.language);

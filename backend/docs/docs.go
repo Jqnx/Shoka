@@ -974,6 +974,12 @@ const docTemplate = `{
                         "description": "Filter to archives the current user rated this many stars (1-5)",
                         "name": "rating",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by the current user's reading status (unread, in_progress, completed)",
+                        "name": "read_status",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -1349,6 +1355,12 @@ const docTemplate = `{
                         "type": "integer",
                         "description": "Filter to archives the current user rated this many stars (1-5)",
                         "name": "rating",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by the current user's reading status (unread, in_progress, completed)",
+                        "name": "read_status",
                         "in": "query"
                     }
                 ],
@@ -3238,6 +3250,12 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "description": "Filter by the current user's play status (unplayed, in_progress, finished)",
+                        "name": "play_status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "Filter by tag name (repeatable)",
                         "name": "tag",
                         "in": "query"
@@ -3440,6 +3458,12 @@ const docTemplate = `{
                         "type": "integer",
                         "description": "Only works the current user rated this many stars (1-5)",
                         "name": "rating",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by the current user's play status (unplayed, in_progress, finished)",
+                        "name": "play_status",
                         "in": "query"
                     },
                     {

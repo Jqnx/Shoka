@@ -337,6 +337,7 @@ func (h *AudioHandler) audioResponseFor(ctx context.Context, audio sqlc.Audio, u
 //	@Param			played		query		bool	false	"Only works the current user has started or finished"
 //	@Param			sort		query		string	false	"Sort order; valid values come from GET /api/audio/sort-options"
 //	@Param			rating		query		int		false	"Only works the current user rated this many stars (1-5)"
+//	@Param			play_status	query		string	false	"Filter by the current user's play status (unplayed, in_progress, finished)"
 //	@Param			tag			query		string	false	"Filter by tag name (repeatable)"
 //	@Param			artist		query		string	false	"Filter by artist name (repeatable)"
 //	@Param			circle		query		string	false	"Filter by circle name (repeatable)"
@@ -392,6 +393,7 @@ func (h *AudioHandler) GetAudios(w http.ResponseWriter, r *http.Request) {
 //	@Param			favorites	query		bool	false	"Only works the current user has favorited"
 //	@Param			played		query		bool	false	"Only works the current user has started or finished"
 //	@Param			rating		query		int		false	"Only works the current user rated this many stars (1-5)"
+//	@Param			play_status	query		string	false	"Filter by the current user's play status (unplayed, in_progress, finished)"
 //	@Param			tag			query		string	false	"Filter by tag name (repeatable)"
 //	@Param			artist		query		string	false	"Filter by artist name (repeatable)"
 //	@Param			circle		query		string	false	"Filter by circle name (repeatable)"
@@ -444,6 +446,17 @@ func (h *AudioHandler) GetAudioSortOptions(w http.ResponseWriter, _ *http.Reques
 	response.JSON(w, http.StatusOK, items)
 }
 
+// playStatusParam validates the play_status query param. Anything but the
+// three known values is treated as unset.
+func playStatusParam(raw string) string {
+	switch raw {
+	case "unplayed", "in_progress", "finished":
+		return raw
+	}
+
+	return ""
+}
+
 // audioFilterFromRequest reads the list query parameters into an unfiltered
 // (scope-wise) AudioFilter.
 func audioFilterFromRequest(r *http.Request, page, limit int) database.AudioFilter {
@@ -459,6 +472,7 @@ func audioFilterFromRequest(r *http.Request, page, limit int) database.AudioFilt
 		FavoritesOnly: query.Get("favorites") == queryTrue,
 		PlayedOnly:    query.Get("played") == queryTrue,
 		Rating:        int(ratingFilterParam(query.Get("rating"))),
+		PlayStatus:    playStatusParam(query.Get("play_status")),
 		Sort:          query.Get("sort"),
 		Limit:         int64(limit),
 		Offset:        int64((page - 1) * limit),

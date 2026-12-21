@@ -10,6 +10,14 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
+const (
+	statusUserOne    = "user1"
+	statusUserTwo    = "user2"
+	statusUnread     = "unread"
+	statusInProgress = "in_progress"
+	statusCompleted  = "completed"
+)
+
 const archiveListSchema = `
 CREATE TABLE library (
     id TEXT PRIMARY KEY NOT NULL,
@@ -138,6 +146,26 @@ func TestBuildWhereLibraryScope(t *testing.T) {
 			filter:         ArchiveFilter{Query: "ne"},
 			wantNotContain: "MATCH",
 		},
+		"read status unread": {
+			filter:       ArchiveFilter{UserID: statusUserOne, ReadStatus: statusUnread},
+			wantContains: "NOT EXISTS (SELECT 1 FROM reading_progress rp",
+			wantArgs:     []any{statusUserOne},
+		},
+		"read status in progress": {
+			filter:       ArchiveFilter{UserID: statusUserOne, ReadStatus: statusInProgress},
+			wantContains: "rp.completed = 0",
+			wantArgs:     []any{statusUserOne},
+		},
+		"read status completed": {
+			filter:       ArchiveFilter{UserID: statusUserOne, ReadStatus: statusCompleted},
+			wantContains: "rp.completed = 1",
+			wantArgs:     []any{statusUserOne},
+		},
+		"unknown read status ignored": {
+			filter:         ArchiveFilter{ReadStatus: "bogus"},
+			wantNotContain: "reading_progress",
+			wantArgs:       nil,
+		},
 	}
 
 	for name, tc := range tests {
@@ -158,6 +186,90 @@ func TestBuildWhereLibraryScope(t *testing.T) {
 				t.Fatalf("args = %#v, want %#v", args, tc.wantArgs)
 			}
 		})
+	}
+}
+
+func TestListArchivesReadStatus(t *testing.T) {
+	t.Parallel()
+
+	db := newArchiveListDB(t)
+
+	setup := `
+INSERT INTO archive (id, library_id, title, file_path, mod_time, created_at, updated_at) VALUES
+    ('a3', 'lib1', 'Unread sample', '/lib1/a3.zip', '2026-01-01 00:00:00', '2026-01-03 00:00:00', '2026-01-03 00:00:00');
+
+INSERT INTO reading_progress (archive_id, user_id, page, last_read, completed) VALUES
+    ('a1', 'user1', 2, '2026-02-01 00:00:00', 0),
+    ('a2', 'user1', 9, '2026-02-02 00:00:00', 1),
+    ('a3', 'user2', 9, '2026-02-03 00:00:00', 1);
+`
+	if _, err := db.ExecContext(t.Context(), setup); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+
+	tests := map[string]struct {
+		user       string
+		readStatus string
+		want       []string
+	}{
+		"unread":               {statusUserOne, statusUnread, []string{"a3"}},
+		"in progress":          {statusUserOne, statusInProgress, []string{"a1"}},
+		"completed":            {statusUserOne, statusCompleted, []string{"a2"}},
+		"no filter":            {statusUserOne, "", []string{"a1", "a2", "a3"}},
+		"other user completed": {statusUserTwo, statusCompleted, []string{"a3"}},
+		"other user unread":    {statusUserTwo, statusUnread, []string{"a1", "a2"}},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rows, total, err := ListArchives(t.Context(), db, ArchiveFilter{
+				UserID:     tc.user,
+				ReadStatus: tc.readStatus,
+				Limit:      10,
+			})
+			if err != nil {
+				t.Fatalf("ListArchives: %v", err)
+			}
+
+			ids := make([]string, len(rows))
+			for i, row := range rows {
+				ids[i] = row.ID
+			}
+
+			assertListedIDs(t, ids, total, tc.want)
+		})
+	}
+
+	id, err := RandomArchive(t.Context(), db, ArchiveFilter{UserID: statusUserOne, ReadStatus: statusUnread})
+	if err != nil {
+		t.Fatalf("RandomArchive unread: %v", err)
+	}
+
+	if id != "a3" {
+		t.Fatalf("RandomArchive unread id = %q, want a3", id)
+	}
+
+	_, err = RandomArchive(t.Context(), db, ArchiveFilter{UserID: statusUserTwo, ReadStatus: statusInProgress})
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("RandomArchive no match err = %v, want sql.ErrNoRows", err)
+	}
+}
+
+// assertListedIDs compares a list page's IDs (order-insensitive) and total to
+// want.
+func assertListedIDs(t *testing.T, ids []string, total int64, want []string) {
+	t.Helper()
+
+	slices.Sort(ids)
+
+	if !slices.Equal(ids, want) {
+		t.Fatalf("ids = %v, want %v", ids, want)
+	}
+
+	if total != int64(len(want)) {
+		t.Fatalf("total = %d, want %d", total, len(want))
 	}
 }
 

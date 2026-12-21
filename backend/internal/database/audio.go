@@ -25,6 +25,9 @@ type AudioFilter struct {
 	FavoritesOnly bool
 	// PlayedOnly restricts the list to works the caller has marked played.
 	PlayedOnly bool
+	// PlayStatus filters to the caller's play state: unplayed, in_progress, or
+	// finished. Empty means no filter.
+	PlayStatus string
 	Rating     int
 	// Sort selects the ordering; unknown values fall back to title_asc.
 	Sort   string
@@ -109,6 +112,21 @@ func buildAudioWhere(f AudioFilter) (string, []any) {
 		sb.WriteString("AND EXISTS (SELECT 1 FROM audio_rating ar WHERE ar.audio_id = audio.id AND ar.user_id = ? AND ar.rating = ?) ")
 
 		args = append(args, f.UserID, f.Rating)
+	}
+
+	switch f.PlayStatus {
+	case "unplayed":
+		sb.WriteString("AND NOT EXISTS (SELECT 1 FROM audio_played ap WHERE ap.audio_id = audio.id AND ap.user_id = ?) ")
+
+		args = append(args, f.UserID)
+	case "in_progress":
+		sb.WriteString("AND EXISTS (SELECT 1 FROM audio_played ap WHERE ap.audio_id = audio.id AND ap.user_id = ? AND ap.completed = 0) ")
+
+		args = append(args, f.UserID)
+	case "finished":
+		sb.WriteString("AND EXISTS (SELECT 1 FROM audio_played ap WHERE ap.audio_id = audio.id AND ap.user_id = ? AND ap.completed = 1) ")
+
+		args = append(args, f.UserID)
 	}
 
 	addAudioRelationFilterNames(&sb, &args, "audio_artist", "artist", "artist_id", f.Artists)
