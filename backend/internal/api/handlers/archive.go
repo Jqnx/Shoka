@@ -381,6 +381,17 @@ func hasPHashParam(raw string) *bool {
 	return &v
 }
 
+// readStatusParam validates the read_status query param. Anything but the
+// three known values is treated as unset.
+func readStatusParam(raw string) string {
+	switch raw {
+	case "unread", "in_progress", "completed":
+		return raw
+	}
+
+	return ""
+}
+
 // scopeArchiveFilter narrows f to the caller's library access. A nil
 // LibraryIDs means unrestricted; otherwise it is set to the allowed IDs
 // (empty means none). An explicit LibraryID is checked, not rewritten.
@@ -416,6 +427,7 @@ func archiveFilterFromRequest(r *http.Request) database.ArchiveFilter {
 		Category:   q.Get("category"),
 		HasPHash:   hasPHashParam(q.Get("has_phash")),
 		Rating:     int(ratingFilterParam(q.Get("rating"))),
+		ReadStatus: readStatusParam(q.Get("read_status")),
 		Sort:       q.Get("sort"),
 		UserID:     auth.UserIDFromContext(r.Context()),
 	}
@@ -440,6 +452,7 @@ func archiveFilterFromRequest(r *http.Request) database.ArchiveFilter {
 //	@Param			category	query		string		false	"Filter by category"
 //	@Param			has_phash	query		bool		false	"Filter by whether the archive has been perceptually hashed (for duplicate detection). Omit to include both."
 //	@Param			rating		query		int			false	"Filter to archives the current user rated this many stars (1-5)"
+//	@Param			read_status	query		string		false	"Filter by the current user's reading status (unread, in_progress, completed)"
 //	@Success		200	{object}	ArchiveListResponse
 //	@Failure		404	{object}	response.Error
 //	@Failure		500	{object}	response.Error
@@ -499,6 +512,7 @@ func (h *ArchiveHandler) GetArchives(w http.ResponseWriter, r *http.Request) {
 //	@Param			category	query		string		false	"Filter by category"
 //	@Param			has_phash	query		bool		false	"Filter by whether the archive has been perceptually hashed (for duplicate detection). Omit to include both."
 //	@Param			rating		query		int			false	"Filter to archives the current user rated this many stars (1-5)"
+//	@Param			read_status	query		string		false	"Filter by the current user's reading status (unread, in_progress, completed)"
 //	@Success		200	{object}	RandomItemResponse
 //	@Failure		404	{object}	response.Error
 //	@Failure		500	{object}	response.Error

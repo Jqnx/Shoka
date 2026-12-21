@@ -155,6 +155,65 @@ func TestListAudioSort(t *testing.T) {
 	}
 }
 
+func TestListAudioPlayStatus(t *testing.T) {
+	t.Parallel()
+
+	db := newAudioListDB(t)
+	if _, err := db.ExecContext(t.Context(), `UPDATE audio_played SET completed = 0 WHERE audio_id = 'au3' AND user_id = 'user1'`); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+
+	tests := map[string]struct {
+		user       string
+		playStatus string
+		want       []string
+	}{
+		"unplayed":               {audioListUser, "unplayed", []string{audioTwo}},
+		"in progress":            {audioListUser, statusInProgress, []string{audioThree}},
+		"finished":               {audioListUser, "finished", []string{audioOne}},
+		"no filter":              {audioListUser, "", []string{audioOne, audioTwo, audioThree}},
+		"other user unplayed":    {statusUserTwo, "unplayed", []string{audioOne, audioThree}},
+		"other user finished":    {statusUserTwo, "finished", []string{audioTwo}},
+		"unknown status ignored": {audioListUser, "bogus", []string{audioOne, audioTwo, audioThree}},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rows, total, err := ListAudio(t.Context(), db, AudioFilter{
+				UserID:     tc.user,
+				PlayStatus: tc.playStatus,
+				Limit:      10,
+			})
+			if err != nil {
+				t.Fatalf("ListAudio: %v", err)
+			}
+
+			ids := make([]string, len(rows))
+			for i, row := range rows {
+				ids[i] = row.ID
+			}
+
+			assertListedIDs(t, ids, total, tc.want)
+		})
+	}
+
+	id, err := RandomAudio(t.Context(), db, AudioFilter{UserID: audioListUser, PlayStatus: statusInProgress})
+	if err != nil {
+		t.Fatalf("RandomAudio in progress: %v", err)
+	}
+
+	if id != audioThree {
+		t.Fatalf("RandomAudio in progress id = %q, want %s", id, audioThree)
+	}
+
+	_, err = RandomAudio(t.Context(), db, AudioFilter{UserID: statusUserTwo, PlayStatus: statusInProgress})
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("RandomAudio no match err = %v, want sql.ErrNoRows", err)
+	}
+}
+
 func TestAudioSortOptions(t *testing.T) {
 	t.Parallel()
 

@@ -32,10 +32,13 @@ type ArchiveFilter struct {
 	// Rating filters to the caller's own exact star rating (1-5); 0 means
 	// no rating filter.
 	Rating int
-	Sort   string
-	Limit  int64
-	Offset int64
-	UserID string
+	// ReadStatus filters to the caller's reading state: unread, in_progress,
+	// or completed. Empty means no filter.
+	ReadStatus string
+	Sort       string
+	Limit      int64
+	Offset     int64
+	UserID     string
 }
 
 // SortOption is one valid value for a list endpoint's "sort" parameter, with
@@ -118,6 +121,26 @@ func addRelationFilterNames(sb *strings.Builder, args *[]any, joinTable, entityT
 	}
 }
 
+// addReadStatusFilter appends the caller's reading-state condition. The count
+// query has no reading_progress join, so the filter uses EXISTS to share one
+// clause with the page query.
+func addReadStatusFilter(sb *strings.Builder, args *[]any, f ArchiveFilter) {
+	switch f.ReadStatus {
+	case "unread":
+		sb.WriteString("AND NOT EXISTS (SELECT 1 FROM reading_progress rp WHERE rp.archive_id = archive.id AND rp.user_id = ?) ")
+
+		*args = append(*args, f.UserID)
+	case "in_progress":
+		sb.WriteString("AND EXISTS (SELECT 1 FROM reading_progress rp WHERE rp.archive_id = archive.id AND rp.user_id = ? AND rp.completed = 0) ")
+
+		*args = append(*args, f.UserID)
+	case "completed":
+		sb.WriteString("AND EXISTS (SELECT 1 FROM reading_progress rp WHERE rp.archive_id = archive.id AND rp.user_id = ? AND rp.completed = 1) ")
+
+		*args = append(*args, f.UserID)
+	}
+}
+
 func buildWhere(f ArchiveFilter) (string, []any) {
 	var (
 		sb   strings.Builder
@@ -178,6 +201,8 @@ func buildWhere(f ArchiveFilter) (string, []any) {
 
 		args = append(args, f.UserID, f.Rating)
 	}
+
+	addReadStatusFilter(&sb, &args, f)
 
 	// The trigram tokenizer can't form a trigram from fewer than 3
 	// codepoints, so a shorter query would just silently match nothing -

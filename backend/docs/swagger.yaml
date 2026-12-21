@@ -1873,6 +1873,11 @@ paths:
         in: query
         name: rating
         type: integer
+      - description: Filter by the current user's reading status (unread, in_progress,
+          completed)
+        in: query
+        name: read_status
+        type: string
       produces:
       - application/json
       responses:
@@ -2973,6 +2978,11 @@ paths:
         in: query
         name: rating
         type: integer
+      - description: Filter by the current user's reading status (unread, in_progress,
+          completed)
+        in: query
+        name: read_status
+        type: string
       produces:
       - application/json
       responses:
@@ -3457,6 +3467,11 @@ paths:
         in: query
         name: rating
         type: integer
+      - description: Filter by the current user's play status (unplayed, in_progress,
+          finished)
+        in: query
+        name: play_status
+        type: string
       - description: Filter by tag name (repeatable)
         in: query
         name: tag
@@ -4307,6 +4322,11 @@ paths:
         in: query
         name: rating
         type: integer
+      - description: Filter by the current user's play status (unplayed, in_progress,
+          finished)
+        in: query
+        name: play_status
+        type: string
       - description: Filter by tag name (repeatable)
         in: query
         name: tag

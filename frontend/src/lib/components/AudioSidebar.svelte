@@ -4,6 +4,7 @@
 	import { Input } from '$lib/components/ui/input';
 	import { Separator } from '$lib/components/ui/separator';
 	import { MultiCombobox } from '$lib/components/ui/combobox';
+	import * as Select from '$lib/components/ui/select/index.js';
 	import { cn } from '$lib/utils.js';
 	import { Heart, Star, X } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
@@ -12,10 +13,14 @@
 	import { player } from '$lib/player.svelte';
 	import type { Artist, Circle, Tag, VoiceActor } from '$lib/types';
 
+	const ANY = 'any';
+
 	type Filters = {
 		q: string;
 		favorites: string;
 		rating: string;
+		// '' or one of unplayed, in_progress, finished.
+		play_status: string;
 		tag: string[];
 		artist: string[];
 		circle: string[];
@@ -44,6 +49,7 @@
 		filters.q !== '' ||
 			filters.favorites !== '' ||
 			filters.rating !== '' ||
+			filters.play_status !== '' ||
 			filters.tag.length > 0 ||
 			filters.artist.length > 0 ||
 			filters.circle.length > 0 ||
@@ -54,6 +60,16 @@
 		rating > 0 ? `${rating} star${rating === 1 ? '' : 's'}` : 'Any rating'
 	);
 	let hoveredStar = $state<number | null>(null);
+
+	const playStatusOptions = [
+		{ value: ANY, label: 'Any status' },
+		{ value: 'unplayed', label: 'Unplayed' },
+		{ value: 'in_progress', label: 'In progress' },
+		{ value: 'finished', label: 'Finished' }
+	];
+	const playStatusLabel = $derived(
+		playStatusOptions.find((o) => o.value === (filters.play_status || ANY))?.label ?? 'Any status'
+	);
 
 	const artistOptions = $derived(
 		artists.map((artist) => ({ value: artist.name, label: artist.name }))
@@ -95,6 +111,7 @@
 			'q',
 			'favorites',
 			'rating',
+			'play_status',
 			'tag',
 			'artist',
 			'circle',
@@ -219,6 +236,26 @@
 					<Heart class={cn('size-3.5', favorites && 'fill-current')} />
 					Favorites only
 				</Button>
+			</Sidebar.GroupContent>
+		</Sidebar.Group>
+
+		<Separator />
+
+		<Sidebar.Group class="p-0">
+			<Sidebar.GroupLabel class="px-0">Play status</Sidebar.GroupLabel>
+			<Sidebar.GroupContent class="mt-1">
+				<Select.Root
+					type="single"
+					value={filters.play_status || ANY}
+					onValueChange={(v) => setParam('play_status', v === ANY ? '' : v)}
+				>
+					<Select.Trigger class="w-full">{playStatusLabel}</Select.Trigger>
+					<Select.Content>
+						{#each playStatusOptions as opt (opt.value)}
+							<Select.Item value={opt.value} label={opt.label}>{opt.label}</Select.Item>
+						{/each}
+					</Select.Content>
+				</Select.Root>
 			</Sidebar.GroupContent>
 		</Sidebar.Group>
 
