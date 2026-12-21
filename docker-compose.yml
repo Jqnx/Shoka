@@ -20,9 +20,9 @@ services:
     volumes:
       - shoka-data:/app/data
       - shoka-cache:/cache
-      # Shoka rewrites archives in place — it injects ComicInfo.xml and
-      # converts 7z/rar to zip — so the library cannot be mounted read-only.
-      # Point this at your collection. Earlier versions set the host path with
+      # Saving metadata injects ComicInfo.xml into archives while preserving
+      # their format, so the library cannot be mounted read-only. Point this
+      # at your collection. Earlier versions set the host path with
       # SHOKA_LIBRARY in .env; if you did, put that path here.
       - ./content:/library
 

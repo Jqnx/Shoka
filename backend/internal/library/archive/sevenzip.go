@@ -1,13 +1,10 @@
 package archive
 
 import (
-	"archive/zip"
-	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/bodgit/sevenzip"
 )
@@ -18,7 +15,7 @@ type sevenZipArchive struct {
 	path   string
 }
 
-// openSevenZip() opens a 7zip file and returns zipArchive.
+// openSevenZip() opens a 7zip file and returns sevenZipArchive.
 func openSevenZip(path string) (Archive, error) {
 	r, err := sevenzip.OpenReader(path)
 	if err != nil {
@@ -27,9 +24,6 @@ func openSevenZip(path string) (Archive, error) {
 
 	return &sevenZipArchive{reader: r, path: path}, nil
 }
-
-// Path() returns the path to the 7zip file.
-func (z *sevenZipArchive) Path() string { return z.path }
 
 // Pages() returns a sorted list of all pages in the 7zip file.
 func (z *sevenZipArchive) Pages() ([]Page, error) {
@@ -63,96 +57,116 @@ func (z *sevenZipArchive) Extract(page Page) (io.ReadCloser, error) {
 	return nil, fmt.Errorf("page not found in archive: %s", page.Filename)
 }
 
-// ReadFile() returns the contents of a file.
+// ReadFile() returns the contents of a file, preferring an exact root path
+// over a nested entry with the same basename.
 func (z *sevenZipArchive) ReadFile(file string) ([]byte, error) {
-	for _, f := range z.reader.File {
-		name := strings.ToLower(filepath.Base(f.Name))
-		if name == file {
-			rc, err := f.Open()
-			if err != nil {
-				return nil, err
-			}
-			defer func() { _ = rc.Close() }()
+	return readFilePreferExact(
+		len(z.reader.File),
+		func(i int) string { return z.reader.File[i].Name },
+		func(i int) (io.ReadCloser, error) { return z.reader.File[i].Open() },
+		file,
+	)
+}
 
-			return io.ReadAll(rc)
+// WriteFile() updates a temporary copy with 7zz/7z, validates it, and replaces
+// the original archive without changing its format.
+func (z *sevenZipArchive) WriteFile(ctx context.Context, name string, data []byte) error {
+	if err := validateRootEntryName(name); err != nil {
+		return err
+	}
+
+	tool, err := findExecutable("7zz", "7z")
+	if err != nil {
+		return fmt.Errorf("update 7z archive: install 7zz or 7z on PATH: %w", err)
+	}
+
+	state, err := sevenZipStateEntries(z.reader.File)
+	if err != nil {
+		return err
+	}
+
+	original, _, err := collectArchiveState(state, "", 0)
+	if err != nil {
+		return err
+	}
+
+	tmpDir, tmpPath, stageDir, mode, err := prepareToolUpdate(ctx, z.path, ".7z", name, data)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+
+	if err := updateSevenZipArchive(ctx, tool, tmpPath, stageDir, name, rootMetadataNames(original, name)); err != nil {
+		return err
+	}
+
+	updated, metadata, err := readSevenZipState(tmpPath, name, int64(len(data)))
+	if err != nil {
+		return fmt.Errorf("validate 7z archive: %w", err)
+	}
+
+	if err := validateArchiveEntries(original, updated, name, metadata, data); err != nil {
+		return fmt.Errorf("validate 7z archive: %w", err)
+	}
+
+	return z.replaceArchive(ctx, tmpPath, mode)
+}
+
+func (z *sevenZipArchive) replaceArchive(ctx context.Context, tmpPath string, mode os.FileMode) error {
+	return replaceArchiveFile(ctx, tmpPath, z.path, "7z", mode, z.reader, sevenzip.OpenReader, func(r *sevenzip.ReadCloser) {
+		z.reader = r
+	})
+}
+
+func updateSevenZipArchive(ctx context.Context, tool, tmpPath, stageDir, name string, existing []string) error {
+	toolCtx, cancel := context.WithTimeout(ctx, externalToolTimeout)
+	defer cancel()
+
+	for _, oldName := range existing {
+		if err := runExternalTool(toolCtx, tool, stageDir, "d", "-t7z", "-spf", "-y", tmpPath, oldName); err != nil {
+			return fmt.Errorf("remove existing %s from 7z: %w", oldName, err)
 		}
 	}
 
-	return nil, nil
-}
-
-// WriteFile() adds a new file to the archive.
-func (z *sevenZipArchive) WriteFile(name string, data []byte) error {
-	zipPath := strings.TrimSuffix(z.path, filepath.Ext(z.path)) + ".cbz"
-
-	var buf bytes.Buffer
-
-	w := zip.NewWriter(&buf)
-
-	f, err := os.Open(z.path)
-	if err != nil {
-		return fmt.Errorf("open 7z: %w", err)
+	if err := runExternalTool(toolCtx, tool, stageDir, "a", "-t7z", "-y", tmpPath, name); err != nil {
+		return fmt.Errorf("add %s to 7z: %w", name, err)
 	}
-	defer func() { _ = f.Close() }()
-
-	info, err := f.Stat()
-	if err != nil {
-		return fmt.Errorf("stat 7z: %w", err)
-	}
-
-	reader, err := sevenzip.NewReader(f, info.Size())
-	if err != nil {
-		return fmt.Errorf("open 7z reader: %w", err)
-	}
-
-	if err := copySevenZipEntries(w, reader.File, name); err != nil {
-		return err
-	}
-
-	if err := finishCBZ(w, &buf, name, data, zipPath, z.path); err != nil {
-		return err
-	}
-
-	z.path = zipPath
 
 	return nil
 }
 
-// copySevenZipEntries copies every non-directory entry except skipName from
-// the source archive into the zip writer.
-func copySevenZipEntries(w *zip.Writer, entries []*sevenzip.File, skipName string) error {
-	for _, entry := range entries {
-		if entry.FileInfo().IsDir() {
-			continue
-		}
-		// skip any existing metadata file
-		if strings.EqualFold(filepath.Base(entry.Name), skipName) {
-			continue
+func sevenZipStateEntries(files []*sevenzip.File) ([]archiveStateEntry, error) {
+	entries := make([]archiveStateEntry, 0, len(files))
+
+	for _, f := range files {
+		if f.UncompressedSize > uint64(maxInt64) {
+			return nil, fmt.Errorf("entry %s size overflows int64", f.Name)
 		}
 
-		if err := copySevenZipEntry(w, entry); err != nil {
-			return err
-		}
+		entries = append(entries, archiveStateEntry{
+			name:  f.Name,
+			size:  int64(f.UncompressedSize),
+			isDir: f.FileInfo().IsDir(),
+			open:  f.Open,
+		})
 	}
 
-	return nil
+	return entries, nil
 }
 
-// copySevenZipEntry copies one entry from the source 7z into the new zip
-// writer, bounding how much it may decompress.
-func copySevenZipEntry(w *zip.Writer, entry *sevenzip.File) error {
-	rc, err := entry.Open()
+func readSevenZipState(path, metadataName string, metadataLimit int64) ([]archiveEntry, [][]byte, error) {
+	r, err := sevenzip.OpenReader(path)
 	if err != nil {
-		return fmt.Errorf("open entry %s: %w", entry.Name, err)
+		return nil, nil, fmt.Errorf("open temp 7z: %w", err)
 	}
-	defer func() { _ = rc.Close() }()
+	defer func() { _ = r.Close() }()
 
-	fw, err := w.Create(entry.Name)
+	state, err := sevenZipStateEntries(r.File)
 	if err != nil {
-		return fmt.Errorf("create zip entry %s: %w", entry.Name, err)
+		return nil, nil, err
 	}
 
-	return copyArchiveEntry(fw, rc, entry.Name)
+	return collectArchiveState(state, metadataName, metadataLimit)
 }
 
 func (z *sevenZipArchive) Close() error {

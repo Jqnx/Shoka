@@ -64,11 +64,11 @@ volumes:
 ```
 
 > **Warning:** `/library` is mounted read-write, and Shoka does modify it:
-> saving metadata injects `ComicInfo.xml` into archives, and for 7z and RAR
-> archives it rewrites the container as a `.cbz` with the same base name,
-> replacing the original. Keep your own backups if that isn't what you want.
-> `/app/data` (the `shoka-data` volume) holds the database and config — back it
-> up too.
+> saving metadata injects `ComicInfo.xml` into archives while preserving their
+> format and entries. ZIP/CBZ is updated natively; 7z and RAR are updated via
+> external tools (see [Writing metadata to 7z and RAR archives](#writing-metadata-to-7z-and-rar-archives)).
+> Keep your own backups if that isn't what you want. `/app/data` (the
+> `shoka-data` volume) holds the database and config — back it up too.
 
 Generate the secret once with `openssl rand -base64 32` (32+ characters) and
 paste it into `BETTER_AUTH_SECRET`; changing it later signs everyone out. Set
@@ -98,6 +98,35 @@ docker run -d --name shoka \
   -v /path/to/library:/library \
   ghcr.io/jqnx/shoka:latest
 ```
+
+### Writing metadata to 7z and RAR archives
+
+**Save metadata to archive** writes `ComicInfo.xml` inside the archive without changing its format. ZIP/CBZ support is built in. 7z support uses `7zz` (or `7z`); the Docker image includes Debian's `7zip` package. RAR support uses RARLAB's proprietary `rar` executable, which Shoka does not bundle. If the required executable is missing, the save fails with an error and leaves the archive untouched.
+
+To provide `rar` to the Docker container, download RARLAB's Linux x64 package from [RARLAB](https://www.rarlab.com/download.htm) and extract the `rar` executable (`unrar` is read-only and does not work). RARLAB does not publish a native Linux ARM64 package; ARM64 containers cannot run the x64 executable without x86 emulation, so RAR metadata writes are unavailable there unless a compatible emulated environment is provided. Then either mount it into the container:
+
+```yaml
+services:
+  shoka:
+    volumes:
+      - ./bin/rar:/usr/local/bin/rar:ro
+```
+
+Make the host file executable (`chmod 755 bin/rar`) and recreate the container with `docker compose up -d`. Verify with:
+
+```bash
+docker compose exec shoka sh -c 'command -v rar'
+```
+
+Or build a derived image containing the executable:
+
+```dockerfile
+FROM ghcr.io/jqnx/shoka:latest
+COPY bin/rar /usr/local/bin/rar
+RUN chmod 755 /usr/local/bin/rar
+```
+
+For a non-container install, place `rar` on the `PATH` used by the Shoka service (for example `/usr/local/bin/rar`) and verify `command -v rar` in that environment.
 
 ### First start
 
