@@ -213,6 +213,16 @@ type AudioVoiceActor struct {
 	VoiceActorID int64  `json:"voice_actor_id"`
 }
 
+type BackupSetting struct {
+	ID             int64      `json:"id"`
+	Enabled        bool       `json:"enabled"`
+	ScheduleHour   int64      `json:"schedule_hour"`
+	IntervalDays   int64      `json:"interval_days"`
+	RetentionCount int64      `json:"retention_count"`
+	LastRunAt      *time.Time `json:"last_run_at"`
+	NextRunAt      *time.Time `json:"next_run_at"`
+}
+
 type Character struct {
 	ID    int64  `json:"id"`
 	Name  string `json:"name"`

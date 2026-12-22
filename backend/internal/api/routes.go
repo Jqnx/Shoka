@@ -52,6 +52,7 @@ type apiHandlers struct {
 	search         *handlers.SearchHandler
 	userAccess     *handlers.UserAccessHandler
 	activity       *handlers.ActivityHandler
+	backup         *handlers.BackupHandler
 }
 
 // newAPIHandlers constructs one handler per route area from the server's
@@ -76,6 +77,7 @@ func (s *Server) newAPIHandlers() apiHandlers {
 		search:         handlers.NewSearchHandler(s.Queries, s.DB, s.Processor, s.Log),
 		userAccess:     handlers.NewUserAccessHandler(s.Queries, s.DB, s.Log, s.Activity),
 		activity:       handlers.NewActivityHandler(s.Queries, s.Log),
+		backup:         handlers.NewBackupHandler(s.Backups, s.Log),
 	}
 }
 
@@ -282,6 +284,19 @@ func mountAdminRoutes(r chi.Router, h apiHandlers) {
 		r.With(requirePermission(auth.JobRead)).Get("/jobs", h.job.GetJobs)
 		r.With(requirePermission(auth.JobRead)).Get("/jobs/events", h.job.StreamJobEvents)
 		r.With(requirePermission(auth.ActivityRead)).Get("/activity", h.activity.GetActivity)
+
+		r.Route("/backups", func(r chi.Router) {
+			r.With(requirePermission(auth.MaintenanceRead)).Get("/", h.backup.GetBackups)
+			r.With(requirePermission(auth.MaintenanceRun)).Post("/", h.backup.CreateBackup)
+			r.With(requirePermission(auth.MaintenanceRun)).Put("/settings", h.backup.UpdateBackupSettings)
+			r.With(requirePermission(auth.MaintenanceRun)).Post("/restore", h.backup.StageRestore)
+			r.With(requirePermission(auth.MaintenanceRun)).Delete("/restore", h.backup.CancelRestore)
+			r.Route("/{filename}", func(r chi.Router) {
+				r.With(requirePermission(auth.MaintenanceRead)).Get("/", h.backup.DownloadBackup)
+				r.With(requirePermission(auth.MaintenanceRun)).Delete("/", h.backup.DeleteBackup)
+				r.With(requirePermission(auth.MaintenanceRun)).Post("/restore", h.backup.StageExistingRestore)
+			})
+		})
 
 		r.Route("/users/{id}", func(r chi.Router) {
 			r.With(requirePermission(auth.UserGet)).Get("/library-access", h.userAccess.GetLibraryAccess)

@@ -5,6 +5,7 @@ package main
 import (
 	"Shoka/internal/activity"
 	"Shoka/internal/api"
+	"Shoka/internal/backup"
 	"Shoka/internal/config"
 	"Shoka/internal/database"
 	"Shoka/internal/database/sqlc"
@@ -34,6 +35,18 @@ import (
 // @in header
 // @name Authorization
 func main() {
+	config.LoadEnv()
+
+	if len(os.Args) > 1 {
+		os.Exit(runRestoreCommand(os.Args[1:]))
+	}
+
+	startupLog := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if _, err := backup.ApplyPending(config.DataDir, startupLog); err != nil {
+		startupLog.Error("failed to apply staged restore", "error", err)
+		os.Exit(1)
+	}
+
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "failed to load configuration: %v\n", err)
@@ -45,6 +58,43 @@ func main() {
 	if err := run(cfg, log); err != nil {
 		log.Error("fatal", "error", err)
 		os.Exit(1)
+	}
+}
+
+func runRestoreCommand(args []string) int {
+	if len(args) != 2 || args[0] != "restore" || args[1] != "--pending" {
+		fmt.Fprintln(os.Stderr, "usage: shoka [restore --pending]")
+		return 2
+	}
+
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+
+	applied, err := backup.ApplyPending(config.DataDir, log)
+	if err != nil {
+		log.Error("failed to apply staged restore", "error", err)
+		return 1
+	}
+
+	if applied == nil {
+		log.Info("no pending restore")
+		return 0
+	}
+
+	log.Info("applied staged restore", "filename", applied.Filename)
+
+	return 0
+}
+
+func consumeAppliedRestore(dataDir string, activities *activity.Recorder, log *slog.Logger) {
+	applied, err := backup.ConsumeAppliedRestore(dataDir)
+	if err != nil {
+		log.Error("failed to consume applied restore marker", "error", err)
+
+		return
+	}
+
+	if applied != nil {
+		activities.Record(context.Background(), activity.SeverityWarning, activity.EventMaintenanceBackupRestored, "Restored backup "+applied.Filename)
 	}
 }
 
@@ -65,6 +115,8 @@ func run(cfg *config.Config, log *slog.Logger) error {
 	queries := sqlc.New(db)
 	activities := activity.NewRecorder(queries, cfg.Activity.RetentionDays, log)
 
+	consumeAppliedRestore(config.DataDir, activities, log)
+
 	log.Info("connected to database")
 
 	vips.LoggingSettings(nil, vips.LogLevelWarning)
@@ -80,6 +132,7 @@ func run(cfg *config.Config, log *slog.Logger) error {
 	thumbnails := events.NewThumbnailBroadcaster()
 	images := image.NewProcessor(cfg.Cache.Dir, log)
 	maintenanceMgr := maintenance.NewManager(queries, queue, images, log, activities)
+	backupMgr := backup.NewManager(db, queries, config.DataDir, log, activities)
 
 	cache, err := image.NewCache(images, log)
 	if err != nil {
@@ -97,7 +150,7 @@ func run(cfg *config.Config, log *slog.Logger) error {
 		sources.NewNHentaiSource(),
 	)
 
-	apiServer := api.New(queries, log, queue, cache, images, pipeline, libraries, maintenanceMgr, thumbnails, db, activities)
+	apiServer := api.New(queries, log, queue, cache, images, pipeline, libraries, maintenanceMgr, thumbnails, db, activities, backupMgr)
 
 	worker.Register(jobs.JobTypeScan, jobs.NewScanHandler(libraries, log), 1)
 	worker.Register(jobs.JobTypeCover, jobs.NewCoverHandler(images, queries, log), 5)
@@ -140,6 +193,7 @@ func run(cfg *config.Config, log *slog.Logger) error {
 	}
 
 	maintenanceMgr.Start(ctx)
+	backupMgr.Start(ctx)
 
 	host := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
 	log.Info("listening on " + host)

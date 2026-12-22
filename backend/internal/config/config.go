@@ -90,9 +90,14 @@ func setDefaults() {
 	viper.SetDefault("activity.retention_days", 90)
 }
 
-func getEnv(c *Config) error {
+// LoadEnv loads a local .env file into the process environment when present.
+func LoadEnv() {
 	// A missing .env file is expected; environment variables may come from the real environment.
 	_ = godotenv.Load()
+}
+
+func getEnv(c *Config) error {
+	LoadEnv()
 
 	if os.Getenv("HOST") == "" {
 		c.Server.Host = "localhost"

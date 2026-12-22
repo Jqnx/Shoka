@@ -64,8 +64,13 @@ const (
 
 	EventAudioListened = "audio.listened"
 
-	EventMaintenanceCovers  = "maintenance.covers"
-	EventMaintenancePHashes = "maintenance.phashes"
+	EventMaintenanceCovers              = "maintenance.covers"
+	EventMaintenancePHashes             = "maintenance.phashes"
+	EventMaintenanceBackupCreated       = "maintenance.backup_created"
+	EventMaintenanceBackupFailed        = "maintenance.backup_failed"
+	EventMaintenanceBackupDeleted       = "maintenance.backup_deleted"
+	EventMaintenanceBackupRestoreStaged = "maintenance.backup_restore_staged"
+	EventMaintenanceBackupRestored      = "maintenance.backup_restored"
 
 	EventJobFailed = "job.failed"
 

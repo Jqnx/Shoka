@@ -575,3 +575,23 @@ export type MaintenanceTask = {
 	/** Absent when the task has never run. */
 	last_run_at?: string;
 };
+
+export type BackupInfo = { filename: string; size_bytes: number; created_at: string };
+
+export type BackupSettings = {
+	enabled: boolean;
+	schedule_hour: number;
+	interval_days: number;
+	retention_count: number;
+	last_run_at: string | null;
+	next_run_at: string | null;
+};
+
+export type PendingRestore = { filename: string; staged_at: string };
+
+export type BackupListResponse = {
+	settings: BackupSettings;
+	backups: BackupInfo[];
+	pending_restore: PendingRestore | null;
+	directory: string;
+};

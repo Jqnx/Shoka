@@ -122,16 +122,16 @@ RUN chmod +x /usr/local/bin/shoka-entrypoint /usr/local/bin/shoka-run
 # asserts it. It also anchors the avatar directory (frontend/src/lib/server/
 # avatars.ts derives it from dirname), which is why it belongs inside /app/data.
 #
-# BODY_SIZE_LIMIT needs headroom over MAX_UPLOAD_BYTES (lib/schemas/avatar.ts):
-# multipart framing makes the request body bigger than the file it carries, and
-# at equal limits adapter-node returns a bare 413 before the upload action can
-# report "Image is too large.". Avatars are the only upload in the app.
+# BODY_SIZE_LIMIT gives the backup restore upload room (a 512 MiB archive plus
+# multipart overhead). The frontend proxy hook rejects every other mutating
+# request above 3 MiB by Content-Length, and the restore handler enforces its
+# own 512 MiB cap with MaxBytesReader.
 ENV NODE_ENV=production \
     PUID=1000 \
     PGID=1000 \
     DATABASE_URL=/app/data/shoka.db \
     ORIGIN=http://localhost:3000 \
-    BODY_SIZE_LIMIT=3M \
+    BODY_SIZE_LIMIT=520M \
     LOG_LEVEL=info
 
 # Keeps the database and the generated covers/thumbnails out of the container's

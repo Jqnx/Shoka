@@ -5,13 +5,19 @@ set -euo pipefail
 
 log() { echo "[shoka] $*"; }
 
+# cwd must be /app: the backend resolves its data directory as ./data.
+cd /app
+
+# A staged restore must replace the shared database before either service opens
+# it. A failure stops the container rather than starting on stale state.
+log "applying pending restore"
+/app/backend/shoka restore --pending
+
 # The Go backend applies its own goose migrations on startup; this covers the
 # frontend's Drizzle/Better-Auth tables in the same database file.
 log "applying frontend migrations"
 node /app/frontend/scripts/migrate.js
 
-# cwd must be /app: the backend resolves its data directory as ./data.
-cd /app
 log "starting backend on 127.0.0.1:8080"
 HOST=127.0.0.1 PORT=8080 /app/backend/shoka &
 backend=$!

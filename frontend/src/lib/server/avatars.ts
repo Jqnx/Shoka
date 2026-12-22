@@ -35,7 +35,14 @@ function avatarDir(): string {
 	const databaseUrl = env.DATABASE_URL;
 	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
 
-	return env.AVATAR_DIR ?? path.join(path.dirname(databaseUrl), 'avatars');
+	const dataDir = path.dirname(path.resolve(databaseUrl));
+	const override = env.AVATAR_DIR?.trim();
+
+	if (override) {
+		return path.isAbsolute(override) ? path.normalize(override) : path.resolve(dataDir, override);
+	}
+
+	return path.join(dataDir, 'avatars');
 }
 
 let dirReady: Promise<void> | undefined;

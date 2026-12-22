@@ -2,6 +2,7 @@ package api
 
 import (
 	"Shoka/internal/activity"
+	"Shoka/internal/backup"
 	"Shoka/internal/database/sqlc"
 	"Shoka/internal/events"
 	"Shoka/internal/image"
@@ -31,11 +32,12 @@ type Server struct {
 	Thumbnails  *events.ThumbnailBroadcaster
 	DB          *sql.DB
 	Activity    *activity.Recorder
+	Backups     *backup.Manager
 }
 
 // New assembles a Server from the already-constructed services and mounts the
 // middleware chain and all routes before returning it.
-func New(queries *sqlc.Queries, logger *slog.Logger, queue *jobs.Queue, cache *image.Cache, processor *image.Processor, pipeline *metadata.Pipeline, libraries *library.Manager, maintenance *maintenance.Manager, thumbnails *events.ThumbnailBroadcaster, db *sql.DB, recorder *activity.Recorder) *Server {
+func New(queries *sqlc.Queries, logger *slog.Logger, queue *jobs.Queue, cache *image.Cache, processor *image.Processor, pipeline *metadata.Pipeline, libraries *library.Manager, maintenance *maintenance.Manager, thumbnails *events.ThumbnailBroadcaster, db *sql.DB, recorder *activity.Recorder, backups *backup.Manager) *Server {
 	router := chi.NewRouter()
 	server := &Server{
 		Router:      router,
@@ -50,6 +52,7 @@ func New(queries *sqlc.Queries, logger *slog.Logger, queue *jobs.Queue, cache *i
 		Thumbnails:  thumbnails,
 		DB:          db,
 		Activity:    recorder,
+		Backups:     backups,
 	}
 	server.MountMiddleware()
 	server.MountHandlers()

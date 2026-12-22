@@ -29,7 +29,14 @@ function resolveDbUrl(): string {
 }
 
 function resolveAvatarDir(dbUrl: string): string {
-	return process.env.AVATAR_DIR ?? path.join(path.dirname(dbUrl), 'avatars');
+	const dataDir = path.dirname(path.resolve(dbUrl));
+	const override = process.env.AVATAR_DIR?.trim();
+
+	if (override) {
+		return path.isAbsolute(override) ? path.normalize(override) : path.resolve(dataDir, override);
+	}
+
+	return path.join(dataDir, 'avatars');
 }
 
 function referencedFilenames(dbUrl: string): Set<string> {
