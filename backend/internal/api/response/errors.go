@@ -45,3 +45,8 @@ func UnprocessableEntity(w http.ResponseWriter, msg string) {
 func Conflict(w http.ResponseWriter, msg string) {
 	JSON(w, http.StatusConflict, Error{Code: "conflict", Message: msg})
 }
+
+// PayloadTooLarge replies 413 when a request body exceeds its limit.
+func PayloadTooLarge(w http.ResponseWriter, msg string) {
+	JSON(w, http.StatusRequestEntityTooLarge, Error{Code: "payload_too_large", Message: msg})
+}

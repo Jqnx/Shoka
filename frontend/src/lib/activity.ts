@@ -40,6 +40,11 @@ export const ACTIVITY_EVENT_TYPES = [
 	'audio.listened',
 	'maintenance.covers',
 	'maintenance.phashes',
+	'maintenance.backup_created',
+	'maintenance.backup_failed',
+	'maintenance.backup_deleted',
+	'maintenance.backup_restore_staged',
+	'maintenance.backup_restored',
 	'job.failed',
 	'settings.signup_changed'
 ] as const;

@@ -7,6 +7,7 @@
 		Activity,
 		BookOpen,
 		CopyCheck,
+		DatabaseBackup,
 		History,
 		House,
 		LayoutDashboard,
@@ -47,6 +48,12 @@
 			path: '/admin/maintenance',
 			label: 'Maintenance',
 			icon: Wrench,
+			needs: { maintenance: ['read'] }
+		},
+		{
+			path: '/admin/backups',
+			label: 'Backups',
+			icon: DatabaseBackup,
 			needs: { maintenance: ['read'] }
 		},
 		{ path: '/admin/users', label: 'Users', icon: UsersRound, needs: { user: ['list'] } }

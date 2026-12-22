@@ -1,5 +1,36 @@
 basePath: /
 definitions:
+  backup.Info:
+    properties:
+      created_at:
+        type: string
+      filename:
+        type: string
+      size_bytes:
+        type: integer
+    type: object
+  backup.PendingRestore:
+    properties:
+      filename:
+        type: string
+      staged_at:
+        type: string
+    type: object
+  backup.Settings:
+    properties:
+      enabled:
+        type: boolean
+      interval_days:
+        type: integer
+      last_run_at:
+        type: string
+      next_run_at:
+        type: string
+      retention_count:
+        type: integer
+      schedule_hour:
+        type: integer
+    type: object
   handlers.ActivityEntry:
     properties:
       actor_name:
@@ -336,6 +367,19 @@ definitions:
         type: integer
       name:
         type: string
+    type: object
+  handlers.BackupListResponse:
+    properties:
+      backups:
+        items:
+          $ref: '#/definitions/backup.Info'
+        type: array
+      directory:
+        type: string
+      pending_restore:
+        $ref: '#/definitions/backup.PendingRestore'
+      settings:
+        $ref: '#/definitions/backup.Settings'
     type: object
   handlers.BulkFailure:
     properties:
@@ -1006,6 +1050,17 @@ definitions:
           type: string
         type: array
     type: object
+  handlers.UpdateBackupSettingsRequest:
+    properties:
+      enabled:
+        type: boolean
+      interval_days:
+        type: integer
+      retention_count:
+        type: integer
+      schedule_hour:
+        type: integer
+    type: object
   handlers.UpdateLibraryRequest:
     properties:
       default_audio_folder:
@@ -1253,6 +1308,233 @@ paths:
           schema:
             $ref: '#/definitions/response.Error'
       summary: List activity log entries
+      tags:
+      - admin
+  /api/admin/backups:
+    get:
+      description: Returns scheduled-backup settings, existing backup archives newest
+        first, any staged restore, and the backup directory path.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.BackupListResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: List backups and settings
+      tags:
+      - admin
+    post:
+      description: Writes a tar.gz archive containing a SQLite snapshot, config.yaml,
+        and uploaded avatars, then prunes backups beyond the retention setting.
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/backup.Info'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Create a backup now
+      tags:
+      - admin
+  /api/admin/backups/{filename}:
+    delete:
+      parameters:
+      - description: Backup filename
+        in: path
+        name: filename
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Delete a backup archive
+      tags:
+      - admin
+    get:
+      parameters:
+      - description: Backup filename
+        in: path
+        name: filename
+        required: true
+        type: string
+      produces:
+      - application/gzip
+      responses:
+        "200":
+          description: OK
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Download a backup archive
+      tags:
+      - admin
+  /api/admin/backups/{filename}/restore:
+    post:
+      description: Stages one of the stored backup archives to be applied on the next
+        restart.
+      parameters:
+      - description: Backup filename
+        in: path
+        name: filename
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/backup.PendingRestore'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Stage an existing backup for restore
+      tags:
+      - admin
+  /api/admin/backups/restore:
+    delete:
+      responses:
+        "204":
+          description: No Content
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Cancel a staged restore
+      tags:
+      - admin
+    post:
+      consumes:
+      - multipart/form-data
+      description: Validates an uploaded backup archive and stages it to replace the
+        database, config.yaml, and avatars on the next restart. An existing pending
+        restore is left untouched if validation fails.
+      parameters:
+      - description: Backup archive (.tar.gz)
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/backup.PendingRestore'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Upload and stage a restore
+      tags:
+      - admin
+  /api/admin/backups/settings:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Backup schedule settings
+        in: body
+        name: settings
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpdateBackupSettingsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/backup.Settings'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Update scheduled-backup settings
       tags:
       - admin
   /api/admin/covers:
