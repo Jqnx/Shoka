@@ -69,6 +69,13 @@ Never force-push `main` or rewrite its history; the ruleset blocks
 non-fast-forward updates and deletions. Keep generated files (`sqlc/`, swagger,
 lockfiles) in the same PR as the change that requires them.
 
+## Project-wide todos
+
+Project-wide todos and tasks are managed in Vikunja, not in this repository. You
+have access to it through the Vikunja MCP server: check and update tasks there
+when working on planned or follow-up items. Never create todo files in the repo
+as a substitute.
+
 ## Project Overview
 
 Shoka is a self-hosted doujinshi library manager. It consists of a Go backend REST API and a SvelteKit frontend, with SQLite for storage and search (FTS5 virtual tables using the trigram tokenizer — no external search service).
