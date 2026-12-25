@@ -31,6 +31,31 @@ definitions:
       schedule_hour:
         type: integer
     type: object
+  handlers.APIKeyListResponse:
+    properties:
+      keys:
+        items:
+          $ref: '#/definitions/handlers.APIKeyResponse'
+        type: array
+    type: object
+  handlers.APIKeyResponse:
+    properties:
+      created_at:
+        type: string
+      expires_at:
+        type: string
+        x-nullable: true
+      id:
+        type: string
+      name:
+        type: string
+      prefix:
+        type: string
+      scopes:
+        items:
+          type: string
+        type: array
+    type: object
   handlers.ActivityEntry:
     properties:
       actor_name:
@@ -536,6 +561,46 @@ definitions:
         type: integer
       name:
         type: string
+    type: object
+  handlers.CreateAPIKeyRequest:
+    properties:
+      expires_at:
+        example: "2027-01-01T00:00:00Z"
+        type: string
+        x-nullable: true
+      name:
+        example: Homepage dashboard
+        type: string
+      scopes:
+        example:
+        - read
+        - write
+        items:
+          enum:
+          - read
+          - write
+          type: string
+        type: array
+    type: object
+  handlers.CreateAPIKeyResponse:
+    properties:
+      created_at:
+        type: string
+      expires_at:
+        type: string
+        x-nullable: true
+      id:
+        type: string
+      key:
+        type: string
+      name:
+        type: string
+      prefix:
+        type: string
+      scopes:
+        items:
+          type: string
+        type: array
     type: object
   handlers.CreateArtistRequest:
     properties:
@@ -2074,6 +2139,90 @@ paths:
       summary: Replace a user's library access
       tags:
       - users
+  /api/api-keys:
+    get:
+      description: Returns the signed-in user's API keys, including expired ones.
+        Plaintext tokens and hashes are never included.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.APIKeyListResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: List the current user's API keys
+      tags:
+      - api-keys
+    post:
+      consumes:
+      - application/json
+      description: Creates a scoped API key for the current user. The plaintext key
+        is returned only in this response.
+      parameters:
+      - description: API key settings
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.CreateAPIKeyRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.CreateAPIKeyResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Create an API key
+      tags:
+      - api-keys
+  /api/api-keys/{id}:
+    delete:
+      description: Permanently deletes one of the current user's API keys. The key
+        stops working immediately.
+      parameters:
+      - description: API key ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Revoke an API key
+      tags:
+      - api-keys
   /api/archives:
     get:
       parameters:

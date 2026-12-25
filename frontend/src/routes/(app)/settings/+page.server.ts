@@ -1,5 +1,5 @@
 import type { Actions, PageServerLoad } from './$types';
-import { fail, type Cookies } from '@sveltejs/kit';
+import { error, fail, type Cookies } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
 import { auth } from '$lib/server/auth';
 import { activityActor, recordActivity } from '$lib/server/activity';
@@ -8,6 +8,9 @@ import { setError, superValidate } from 'sveltekit-superforms';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { profileSchema } from '$lib/schemas/profile';
 import { changePasswordSchema } from '$lib/schemas/change-password';
+import { createApiKeySchema, revokeApiKeySchema } from '$lib/schemas/api-key';
+import { errorMessage } from '$lib/server/api';
+import type { ApiKeyListResponse, CreatedApiKey } from '$lib/types';
 import { db } from '$lib/server/db';
 import { userPreferences, userTheme } from '$lib/server/db/schema';
 import { deleteThemeSchema, saveThemeSchema, selectThemeSchema } from '$lib/schemas/theme';
@@ -37,10 +40,17 @@ const MAX_CUSTOM_THEMES = 20;
 // The (app) layout's own load already redirects to /login when there's no
 // session, and layout loads always run before this one - so locals.user is
 // guaranteed to be set by the time we get here.
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ fetch, locals }) => {
 	const user = locals.user!;
 
+	const keysRes = await fetch('/api/api-keys');
+	if (!keysRes.ok) {
+		error(keysRes.status, 'Failed to load API keys.');
+	}
+	const { keys } = (await keysRes.json()) as ApiKeyListResponse;
+
 	return {
+		apiKeys: keys,
 		profileForm: await superValidate(
 			{ name: user.name, username: user.username ?? '' },
 			zod4(profileSchema),
@@ -329,5 +339,80 @@ export const actions: Actions = {
 		}
 
 		return { deleted: parsed.data.id };
+	},
+
+	createApiKey: async ({ fetch, request }) => {
+		const formData = await request.formData();
+		const expiresValue = formData.get('expires_at');
+		const parsed = createApiKeySchema.safeParse({
+			name: formData.get('name'),
+			scopes: formData.getAll('scopes'),
+			expires_at: typeof expiresValue === 'string' ? expiresValue : ''
+		});
+		if (!parsed.success) {
+			return fail(400, {
+				action: 'createApiKey' as const,
+				error: parsed.error.issues[0]?.message ?? 'Invalid API key settings.'
+			});
+		}
+
+		const { name, scopes, expires_at } = parsed.data;
+		let expiresAt: Date | null = null;
+		if (expires_at) {
+			expiresAt = new Date(`${expires_at}T23:59:59.999Z`);
+			if (
+				Number.isNaN(expiresAt.getTime()) ||
+				expiresAt.toISOString().slice(0, 10) !== expires_at ||
+				expiresAt.getTime() <= Date.now()
+			) {
+				return fail(400, {
+					action: 'createApiKey' as const,
+					error: 'Expiry date must be a valid future date.'
+				});
+			}
+		}
+
+		const res = await fetch('/api/api-keys', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				name,
+				scopes,
+				expires_at: expiresAt?.toISOString() ?? null
+			})
+		});
+		if (!res.ok) {
+			return fail(res.status, {
+				action: 'createApiKey' as const,
+				error: await errorMessage(res, 'Failed to create API key.')
+			});
+		}
+
+		const created = (await res.json()) as CreatedApiKey;
+		return { action: 'createApiKey' as const, ...created };
+	},
+
+	revokeApiKey: async ({ fetch, request }) => {
+		const parsed = revokeApiKeySchema.safeParse({
+			id: (await request.formData()).get('id')
+		});
+		if (!parsed.success) {
+			return fail(400, {
+				action: 'revokeApiKey' as const,
+				error: 'Invalid API key id.'
+			});
+		}
+
+		const res = await fetch(`/api/api-keys/${encodeURIComponent(parsed.data.id)}`, {
+			method: 'DELETE'
+		});
+		if (!res.ok) {
+			return fail(res.status, {
+				action: 'revokeApiKey' as const,
+				error: await errorMessage(res, 'Failed to revoke API key.')
+			});
+		}
+
+		return { action: 'revokeApiKey' as const, revokedId: parsed.data.id };
 	}
 };

@@ -19,6 +19,17 @@ type ActivityLog struct {
 	ActorName string    `json:"actor_name"`
 }
 
+type ApiKey struct {
+	ID        string     `json:"id"`
+	UserID    string     `json:"user_id"`
+	Name      string     `json:"name"`
+	Prefix    string     `json:"prefix"`
+	KeyHash   string     `json:"key_hash"`
+	Scopes    string     `json:"scopes"`
+	ExpiresAt *time.Time `json:"expires_at"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
 type Archive struct {
 	ID          string     `json:"id"`
 	Title       string     `json:"title"`

@@ -53,6 +53,7 @@ type apiHandlers struct {
 	userAccess     *handlers.UserAccessHandler
 	activity       *handlers.ActivityHandler
 	backup         *handlers.BackupHandler
+	apiKeys        *handlers.APIKeysHandler
 }
 
 // newAPIHandlers constructs one handler per route area from the server's
@@ -78,6 +79,7 @@ func (s *Server) newAPIHandlers() apiHandlers {
 		userAccess:     handlers.NewUserAccessHandler(s.Queries, s.DB, s.Log, s.Activity),
 		activity:       handlers.NewActivityHandler(s.Queries, s.Log),
 		backup:         handlers.NewBackupHandler(s.Backups, s.Log),
+		apiKeys:        handlers.NewAPIKeysHandler(s.Queries, s.Log, s.Activity),
 	}
 }
 
@@ -97,6 +99,7 @@ func (s *Server) MountHandlers() {
 		h := s.newAPIHandlers()
 
 		mountBrowseRoutes(r, h)
+		mountAPIKeyRoutes(r, h)
 		mountEntityRoutes(r, h)
 		mountAudioRoutes(r, h)
 		mountArchiveDetailRoutes(r, h)
@@ -141,6 +144,17 @@ func mountBrowseRoutes(r chi.Router, h apiHandlers) {
 		r.With(requirePermission(auth.ArchiveUpdate)).Patch("/", h.archive.BulkUpdateArchives)
 		r.Put("/progress", h.archive.BulkUpdateProgress)
 		r.With(requirePermission(auth.MetadataFetch)).Post("/metadata", h.archive.BulkFetchMetadata)
+	})
+}
+
+// mountAPIKeyRoutes registers the current user's session-only API key
+// management endpoints. API keys themselves cannot manage keys.
+func mountAPIKeyRoutes(r chi.Router, h apiHandlers) {
+	r.Route("/api/api-keys", func(r chi.Router) {
+		r.Use(requireSession)
+		r.Get("/", h.apiKeys.ListAPIKeys)
+		r.Post("/", h.apiKeys.CreateAPIKey)
+		r.Delete("/{id}", h.apiKeys.RevokeAPIKey)
 	})
 }
 

@@ -7,6 +7,7 @@ import (
 	"Shoka/internal/metadata"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -55,6 +56,51 @@ func GetSession(ctx context.Context, db *sql.DB, token string) (*Session, error)
 	}
 
 	return &session, nil
+}
+
+// APIKeyAuth is the authenticated caller resolved from an API key token. Role,
+// Banned, and display name come from the frontend-owned user row.
+type APIKeyAuth struct {
+	UserID string
+	Name   string
+	Role   string
+	Banned bool
+	Scopes []string
+}
+
+// GetAPIKeyAuth looks up a non-expired API key by its token hash and returns
+// the owning user with the key's scopes. Returns (nil, nil) if the key does
+// not exist, was revoked, or has expired.
+func GetAPIKeyAuth(ctx context.Context, db *sql.DB, keyHash string) (*APIKeyAuth, error) {
+	var (
+		res    APIKeyAuth
+		scopes string
+	)
+
+	err := db.QueryRowContext(ctx, `
+        SELECT k.user_id, k.scopes,
+               COALESCE(u.role, ''), COALESCE(u.banned, 0),
+               COALESCE(NULLIF(u.name, ''), NULLIF(u.username, ''), u.email, '')
+        FROM api_key k
+        JOIN user u ON u.id = k.user_id
+        WHERE k.key_hash = ?
+          AND (k.expires_at IS NULL OR julianday(k.expires_at) > julianday('now'))
+        LIMIT 1
+    `, keyHash).Scan(&res.UserID, &scopes, &res.Role, &res.Banned, &res.Name)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("api key lookup: %w", err)
+	}
+
+	if err := json.Unmarshal([]byte(scopes), &res.Scopes); err != nil {
+		return nil, fmt.Errorf("parse api key scopes: %w", err)
+	}
+
+	return &res, nil
 }
 
 // AccessibleLibraryIDs returns the library ids granted to userID. The result

@@ -42,6 +42,8 @@ const (
 	EventAuthSignedOut         = "auth.signed_out"
 	EventAuthAccountRegistered = "auth.account_registered"
 	EventAuthPasswordChanged   = "auth.password_changed"
+	EventAuthAPIKeyCreated     = "auth.api_key_created" //nolint:gosec // event type, not a credential
+	EventAuthAPIKeyRevoked     = "auth.api_key_revoked" //nolint:gosec // event type, not a credential
 
 	EventUserCreated             = "user.created"
 	EventUserUpdated             = "user.updated"
