@@ -40,6 +40,16 @@ func newAuthDB(t *testing.T) *sql.DB {
 			library_id TEXT NOT NULL,
 			PRIMARY KEY (user_id, library_id)
 		);
+		CREATE TABLE api_key (
+			id TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL,
+			name TEXT NOT NULL,
+			prefix TEXT NOT NULL,
+			key_hash TEXT NOT NULL UNIQUE,
+			scopes TEXT NOT NULL,
+			expires_at DATETIME,
+			created_at DATETIME NOT NULL DEFAULT (datetime('now'))
+		);
 	`)
 	if err != nil {
 		t.Fatalf("schema: %v", err)

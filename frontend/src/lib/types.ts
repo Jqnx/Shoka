@@ -595,3 +595,20 @@ export type BackupListResponse = {
 	pending_restore: PendingRestore | null;
 	directory: string;
 };
+
+// Per-user API keys from GET/POST/DELETE /api/api-keys. Only the creation
+// response carries the plaintext token, once; list responses are metadata-only.
+export type ApiKeyScope = 'read' | 'write';
+
+export type ApiKey = {
+	id: string;
+	name: string;
+	prefix: string;
+	scopes: ApiKeyScope[];
+	expires_at: string | null;
+	created_at: string;
+};
+
+export type ApiKeyListResponse = { keys: ApiKey[] };
+
+export type CreatedApiKey = ApiKey & { key: string };
