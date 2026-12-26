@@ -13,6 +13,7 @@
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
 	import PageThumbnailGallery from '$lib/components/PageThumbnailGallery.svelte';
 	import EditArchiveSheet from '$lib/components/EditArchiveSheet.svelte';
+	import ReadingListDialog from '$lib/components/ReadingListDialog.svelte';
 	import SourceLinks from '$lib/components/SourceLinks.svelte';
 	import {
 		BookOpen,
@@ -28,6 +29,7 @@
 		RotateCcw,
 		Check,
 		Heart,
+		ListPlus,
 		Star,
 		Save,
 		Trash2,
@@ -52,6 +54,8 @@
 	let hoveredStar = $state<number | null>(null);
 	let deleteDialogOpen = $state(false);
 	let deletingArchive = $state(false);
+	let readingListOpen = $state(false);
+	let readingListButton = $state<HTMLElement | null>(null);
 	let deleteFileToo = $state(false);
 	let savingMetadata = $state(false);
 	let resettingCover = $state(false);
@@ -189,6 +193,21 @@
 							<Heart class={cn('size-4', a.is_favorited && 'fill-red-500 stroke-red-500')} />
 						</Button>
 					</form>
+					<Button
+						bind:ref={readingListButton}
+						type="button"
+						variant="outline"
+						size="icon"
+						aria-label="Add to reading list"
+						onclick={() => (readingListOpen = true)}
+					>
+						<ListPlus class="size-4" />
+					</Button>
+					<ReadingListDialog
+						bind:open={readingListOpen}
+						archiveId={a.id}
+						returnFocusTo={() => readingListButton}
+					/>
 					{#if canEdit}
 						<EditArchiveSheet
 							archive={a}

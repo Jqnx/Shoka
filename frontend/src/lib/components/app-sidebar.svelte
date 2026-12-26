@@ -9,6 +9,7 @@
 		Drama,
 		House,
 		Library,
+		List,
 		Mic,
 		Paintbrush,
 		Settings,
@@ -30,7 +31,10 @@
 		libraries: LibraryType[];
 	} = $props();
 
-	const generalLinks = [{ path: '/', label: 'Home', icon: House }];
+	const generalLinks = [
+		{ path: '/', label: 'Home', icon: House },
+		{ path: '/reading-lists', label: 'Reading lists', icon: List }
+	];
 
 	const adminLinks = $derived(
 		canAccessAdmin(user) ? [{ path: '/admin', label: 'Admin', icon: Settings }] : []
@@ -49,7 +53,10 @@
 {#snippet navMenu(links: typeof generalLinks)}
 	<Sidebar.Menu>
 		{#each links as link (link.path)}
-			{@const isActive = page.url.pathname === link.path}
+			{@const isActive =
+				link.path === '/'
+					? page.url.pathname === '/'
+					: page.url.pathname === link.path || page.url.pathname.startsWith(`${link.path}/`)}
 			<Sidebar.MenuItem>
 				<Sidebar.MenuButton {isActive}>
 					{#snippet child({ props })}
