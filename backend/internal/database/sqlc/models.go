@@ -327,6 +327,20 @@ type ReaderSetting struct {
 	SlideshowLoop            bool   `json:"slideshow_loop"`
 }
 
+type ReadingList struct {
+	ID        string    `json:"id"`
+	UserID    string    `json:"user_id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type ReadingListArchive struct {
+	ListID    string    `json:"list_id"`
+	ArchiveID string    `json:"archive_id"`
+	AddedAt   time.Time `json:"added_at"`
+}
+
 type ReadingProgress struct {
 	ArchiveID string    `json:"archive_id"`
 	UserID    string    `json:"user_id"`

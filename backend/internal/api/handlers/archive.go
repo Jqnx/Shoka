@@ -686,14 +686,26 @@ func (h *ArchiveHandler) GetFavorites(w http.ResponseWriter, r *http.Request) {
 // indistinguishable from missing ones. It writes the error response itself
 // and returns false when it fails.
 func (h *ArchiveHandler) loadScopedArchive(w http.ResponseWriter, r *http.Request, id string) (sqlc.Archive, bool) {
-	archive, err := h.queries.GetArchiveByID(r.Context(), id)
+	return loadScopedArchiveForRequest(h.queries, w, r, h.logger, id)
+}
+
+// loadScopedArchiveForRequest is the package-level implementation shared by
+// handlers outside ArchiveHandler that also need scoped archive lookup.
+func loadScopedArchiveForRequest(
+	queries *sqlc.Queries,
+	w http.ResponseWriter,
+	r *http.Request,
+	logger *slog.Logger,
+	id string,
+) (sqlc.Archive, bool) {
+	archive, err := queries.GetArchiveByID(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			response.NotFound(w, "archive not found")
 			return sqlc.Archive{}, false
 		}
 
-		h.logger.Error("get archive failed", "id", id, "error", err)
+		logger.Error("get archive failed", "id", id, "error", err)
 		response.InternalError(w, "failed to get archive")
 
 		return sqlc.Archive{}, false

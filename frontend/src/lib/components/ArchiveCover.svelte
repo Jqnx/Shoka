@@ -2,10 +2,13 @@
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import * as ContextMenu from '$lib/components/ui/context-menu/index.js';
 	import ImageContextMenu from '$lib/components/ImageContextMenu.svelte';
-	import { coverSrc } from '$lib/types';
+	import ReadingListDialog from '$lib/components/ReadingListDialog.svelte';
+	import { errorMessage } from '$lib/api';
+	import { coverSrc, type ArchiveReadingList, type ArchiveReadingListCollection } from '$lib/types';
 	import { coverGaveUp, coverPollCount, watchCover } from '$lib/components/coverWatch.svelte';
 	import { invalidateAll } from '$app/navigation';
-	import { Heart } from '@lucide/svelte';
+	import { onDestroy } from 'svelte';
+	import { Heart, ListPlus, Plus } from '@lucide/svelte';
 
 	let {
 		archive,
@@ -49,16 +52,30 @@
 	let coverFailed = $state(false);
 
 	// Only true for an archive item, not the artist thumbnails that reuse this
-	// component. The lists that feed artist pages don't enrich favorite state,
-	// so the current value is re-read when the menu opens instead of trusting
-	// the prop alone.
-	const hasFavorite = $derived(archive.is_favorited !== undefined);
+	// component. The lists that feed artist pages don't enrich archive state,
+	// so the current favorite and reading-list state is re-read when the menu
+	// opens instead of trusting the prop alone.
+	const hasArchiveActions = $derived(archive.is_favorited !== undefined);
 	// svelte-ignore state_referenced_locally
 	let favorited = $state(archive.is_favorited ?? false);
 	let favoritePending = $state(false);
 	// Bumped by a toggle so a slower GET cannot land afterwards and put the
-	// pre-toggle value back.
+	// pre-toggle value back. Favorites and reading lists have independent
+	// counters so one request cannot cancel or leave the other stale.
 	let favoriteRequest = 0;
+	let listsRequest = 0;
+
+	let lists = $state<ArchiveReadingList[]>([]);
+	let listsLoading = $state(false);
+	let listsError = $state(false);
+	let listPending = $state<string | null>(null);
+	let listActionError = $state<string | null>(null);
+	let listDialogOpen = $state(false);
+	let active = true;
+
+	onDestroy(() => {
+		active = false;
+	});
 
 	async function refreshFavorite() {
 		// A toggle in flight owns the state; its response decides the outcome.
@@ -68,18 +85,53 @@
 
 		try {
 			const res = await fetch(`/api/archives/${archive.id}`);
-			if (!res.ok || request !== favoriteRequest) return;
-			const data: { is_favorited?: boolean } = await res.json();
-			if (typeof data.is_favorited === 'boolean' && request === favoriteRequest) {
-				favorited = data.is_favorited;
+			if (request !== favoriteRequest || !res.ok) return;
+
+			const archiveData = (await res.json()) as { is_favorited?: boolean };
+			if (request !== favoriteRequest) return;
+			if (typeof archiveData.is_favorited === 'boolean') {
+				favorited = archiveData.is_favorited;
 			}
 		} catch {
-			// Keep the prop's value; the toggle is still available.
+			// Keep the previous favorite state if this response was unreadable.
 		}
 	}
 
-	function favoriteMenuChanged(open: boolean) {
-		if (open && hasFavorite) void refreshFavorite();
+	async function refreshLists() {
+		// A membership toggle in flight owns the list state; its response
+		// decides the outcome. Favorites never cancel this refresh.
+		if (!active || listPending !== null) return;
+
+		const request = ++listsRequest;
+		listsError = false;
+		listsLoading = true;
+
+		try {
+			const res = await fetch(`/api/archives/${archive.id}/reading-lists`);
+			if (!active || request !== listsRequest) return;
+			if (!res.ok) {
+				listsError = true;
+				return;
+			}
+
+			const listsData = (await res.json()) as ArchiveReadingListCollection;
+			if (!active || request !== listsRequest) return;
+			lists = listsData.items ?? [];
+		} catch {
+			if (active && request === listsRequest) listsError = true;
+		} finally {
+			if (active && request === listsRequest) listsLoading = false;
+		}
+	}
+
+	function refreshActions() {
+		listActionError = null;
+		void refreshFavorite();
+		void refreshLists();
+	}
+
+	function archiveMenuChanged(open: boolean) {
+		if (open && hasArchiveActions) refreshActions();
 	}
 
 	async function toggleFavorite() {
@@ -103,6 +155,53 @@
 			await invalidateAll();
 		} finally {
 			favoritePending = false;
+		}
+	}
+
+	async function setListMembership(list: ArchiveReadingList, member: boolean) {
+		if (!active || listPending !== null) return;
+
+		listsRequest++;
+		listsLoading = false;
+		listPending = list.id;
+		listActionError = null;
+		let reloadLists = false;
+
+		try {
+			const res = await fetch(
+				`/api/reading-lists/${encodeURIComponent(list.id)}/archives/${encodeURIComponent(archive.id)}`,
+				{ method: member ? 'PUT' : 'DELETE' }
+			);
+			if (!active) return;
+
+			if (!res.ok) {
+				list.contains = !member;
+				listActionError = await errorMessage(res, 'Failed to update reading list.');
+				if (!active) return;
+				reloadLists = res.status === 404;
+				return;
+			}
+		} catch {
+			if (active) {
+				list.contains = !member;
+				listActionError = 'Failed to update reading list.';
+			}
+			return;
+		} finally {
+			if (active) {
+				listPending = null;
+				if (reloadLists) void refreshLists();
+			}
+		}
+
+		if (!active) return;
+
+		// The membership change is already committed. A rejected page reload is
+		// a load failure, not a mutation failure, so keep the new state.
+		try {
+			await invalidateAll();
+		} catch {
+			// The existing list menu state already reflects the change.
 		}
 	}
 
@@ -179,11 +278,45 @@
 <!-- Anchors and images are natively draggable: a mousedown plus the slightest
      wobble starts a drag, which fires pointercancel and kills an in-progress
      hold. -->
-{#snippet favoriteActions()}
+{#snippet archiveActions()}
 	<ContextMenu.Item disabled={favoritePending} onSelect={toggleFavorite}>
 		<Heart class="size-4 {favorited ? 'fill-red-500 stroke-red-500' : ''}" />
 		{favoritePending ? 'Saving…' : favorited ? 'Remove from favorites' : 'Add to favorites'}
 	</ContextMenu.Item>
+	<ContextMenu.Separator />
+	<ContextMenu.Sub>
+		<ContextMenu.SubTrigger>
+			<ListPlus class="size-4" />
+			Reading lists
+		</ContextMenu.SubTrigger>
+		<ContextMenu.SubContent>
+			{#if listsLoading}
+				<ContextMenu.Item disabled>Loading…</ContextMenu.Item>
+			{:else if listsError}
+				<ContextMenu.Item disabled>Couldn't load reading lists</ContextMenu.Item>
+			{:else if lists.length === 0}
+				<ContextMenu.Item disabled>No reading lists yet</ContextMenu.Item>
+			{:else}
+				{#each lists as list (list.id)}
+					<ContextMenu.CheckboxItem
+						bind:checked={list.contains}
+						disabled={listPending !== null}
+						onCheckedChange={(checked) => void setListMembership(list, checked)}
+					>
+						{list.name}
+					</ContextMenu.CheckboxItem>
+				{/each}
+			{/if}
+			{#if listActionError}
+				<ContextMenu.Item disabled class="text-destructive">{listActionError}</ContextMenu.Item>
+			{/if}
+			<ContextMenu.Separator />
+			<ContextMenu.Item onSelect={() => (listDialogOpen = true)}>
+				<Plus class="size-4" />
+				Create new list…
+			</ContextMenu.Item>
+		</ContextMenu.SubContent>
+	</ContextMenu.Sub>
 {/snippet}
 
 {#if !coverFailed}
@@ -191,8 +324,8 @@
 		src={coverSrc(archive)}
 		downloadName="{archive.id}-cover"
 		{mouseOnly}
-		onOpenChange={favoriteMenuChanged}
-		actions={hasFavorite ? favoriteActions : undefined}
+		onOpenChange={archiveMenuChanged}
+		actions={hasArchiveActions ? archiveActions : undefined}
 	>
 		{#snippet trigger({ props })}
 			<img
@@ -201,6 +334,7 @@
 				src={coverSrc(archive)}
 				{alt}
 				draggable="false"
+				tabindex="-1"
 				onload={() => (coverLoaded = true)}
 				onerror={() => (coverFailed = true)}
 				class="transition-opacity duration-300 {coverLoaded
@@ -209,4 +343,13 @@
 			/>
 		{/snippet}
 	</ImageContextMenu>
+{/if}
+
+{#if hasArchiveActions}
+	<ReadingListDialog
+		bind:open={listDialogOpen}
+		archiveId={archive.id}
+		returnFocusTo={() =>
+			coverEl?.closest<HTMLElement>('a[href], a[role="checkbox"], a') ?? coverEl ?? null}
+	/>
 {/if}

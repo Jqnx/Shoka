@@ -9,6 +9,7 @@
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
 	import BulkEditDialog from '$lib/components/BulkEditDialog.svelte';
+	import ReadingListDialog from '$lib/components/ReadingListDialog.svelte';
 	import {
 		Search,
 		CheckSquare,
@@ -17,7 +18,8 @@
 		Check,
 		RotateCcw,
 		Sparkles,
-		Shuffle
+		Shuffle,
+		ListPlus
 	} from '@lucide/svelte';
 	import { enhance } from '$app/forms';
 	import type { ActionResult } from '@sveltejs/kit';
@@ -54,13 +56,16 @@
 		exitSelection();
 	});
 
-	const selectedCount = $derived(selectedIds.size);
 	// Ordered by how the grid shows them, so the hidden inputs (and the
 	// backend's per-id failure list) line up with what the user sees.
 	const selectedArchives = $derived(data.archives.filter((a) => selectedIds.has(a.id)));
 	const selectedList = $derived(selectedArchives.map((a) => a.id));
+	const selectedCount = $derived(selectedArchives.length);
 
 	let identifyOpen = $state(false);
+	let readingListsOpen = $state(false);
+	let pageHeader = $state<HTMLElement | null>(null);
+	let bulkActionsTrigger = $state<HTMLElement | null>(null);
 
 	// '' submits no source at all, which is what the backend reads as "run the
 	// normal priority-ordered pipeline".
@@ -84,6 +89,8 @@
 
 	function exitSelection() {
 		selectionMode = false;
+		readingListsOpen = false;
+		identifyOpen = false;
 		selectedIds.clear();
 	}
 
@@ -99,7 +106,7 @@
 		// so drop straight back to normal browsing. Handled here rather than in
 		// an $effect so it can't race startSelection, which flips the mode on
 		// before the first id lands.
-		if (selectedIds.size === 0) exitSelection();
+		if (selectedArchives.length === 0) exitSelection();
 	}
 
 	function selectAll() {
@@ -124,6 +131,7 @@
 	}
 
 	function handleKeydown(e: KeyboardEvent) {
+		if (e.defaultPrevented) return;
 		if (e.key === 'Escape' && selectionMode) exitSelection();
 	}
 
@@ -169,7 +177,11 @@
 
 <Sidebar.Provider open={false}>
 	<Sidebar.Inset class="bg-transparent">
-		<div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6">
+		<div
+			bind:this={pageHeader}
+			tabindex="-1"
+			class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6"
+		>
 			<div>
 				{#if selectionMode}
 					<h1 class="text-base font-semibold">
@@ -205,13 +217,24 @@
 					<DropdownMenu.Root>
 						<DropdownMenu.Trigger>
 							{#snippet child({ props })}
-								<Button {...props} variant="outline" size="sm" disabled={bulkPending}>
+								<Button
+									{...props}
+									bind:ref={bulkActionsTrigger}
+									variant="outline"
+									size="sm"
+									disabled={bulkPending}
+								>
 									<Ellipsis class="size-3.5" />
 									<span class="sr-only">More actions</span>
 								</Button>
 							{/snippet}
 						</DropdownMenu.Trigger>
 						<DropdownMenu.Content align="end" class="min-w-44">
+							<DropdownMenu.Item disabled={bulkPending} onSelect={() => (readingListsOpen = true)}>
+								<ListPlus />
+								Add to reading list
+							</DropdownMenu.Item>
+							<DropdownMenu.Separator />
 							{@render bulkItem('?/bulkProgress', 'Mark as read', Check, 'true')}
 							{@render bulkItem('?/bulkProgress', 'Mark as unread', RotateCcw, 'false')}
 							{#if canFetchMetadata}
@@ -292,6 +315,14 @@
 							</form>
 						</AlertDialog.Content>
 					</AlertDialog.Root>
+
+					<ReadingListDialog
+						bind:open={readingListsOpen}
+						archiveIds={selectedList}
+						onAdded={exitSelection}
+						returnFocusTo={() =>
+							bulkActionsTrigger?.isConnected ? bulkActionsTrigger : pageHeader}
+					/>
 
 					<Button
 						variant="outline"

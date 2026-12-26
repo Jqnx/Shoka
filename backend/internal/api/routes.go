@@ -54,6 +54,7 @@ type apiHandlers struct {
 	activity       *handlers.ActivityHandler
 	backup         *handlers.BackupHandler
 	apiKeys        *handlers.APIKeysHandler
+	readingList    *handlers.ReadingListHandler
 }
 
 // newAPIHandlers constructs one handler per route area from the server's
@@ -80,6 +81,7 @@ func (s *Server) newAPIHandlers() apiHandlers {
 		activity:       handlers.NewActivityHandler(s.Queries, s.Log),
 		backup:         handlers.NewBackupHandler(s.Backups, s.Log),
 		apiKeys:        handlers.NewAPIKeysHandler(s.Queries, s.Log, s.Activity),
+		readingList:    handlers.NewReadingListHandler(s.Queries, s.DB, s.Processor, s.Log),
 	}
 }
 
@@ -99,6 +101,7 @@ func (s *Server) MountHandlers() {
 		h := s.newAPIHandlers()
 
 		mountBrowseRoutes(r, h)
+		mountReadingListRoutes(r, h)
 		mountAPIKeyRoutes(r, h)
 		mountEntityRoutes(r, h)
 		mountAudioRoutes(r, h)
@@ -144,6 +147,25 @@ func mountBrowseRoutes(r chi.Router, h apiHandlers) {
 		r.With(requirePermission(auth.ArchiveUpdate)).Patch("/", h.archive.BulkUpdateArchives)
 		r.Put("/progress", h.archive.BulkUpdateProgress)
 		r.With(requirePermission(auth.MetadataFetch)).Post("/metadata", h.archive.BulkFetchMetadata)
+	})
+}
+
+// mountReadingListRoutes registers the current user's named archive lists.
+// Lists are per-user state like favorites: ownership is enforced by the
+// handlers, not by a separate RBAC permission.
+func mountReadingListRoutes(r chi.Router, h apiHandlers) {
+	r.Route("/api/reading-lists", func(r chi.Router) {
+		r.Get("/", h.readingList.ListReadingLists)
+		r.Post("/", h.readingList.CreateReadingList)
+		r.Route("/{id}", func(r chi.Router) {
+			r.Get("/", h.readingList.GetReadingList)
+			r.Patch("/", h.readingList.RenameReadingList)
+			r.Delete("/", h.readingList.DeleteReadingList)
+			r.Get("/archives", h.readingList.GetReadingListArchives)
+			r.Post("/archives", h.readingList.AddArchivesToReadingList)
+			r.Put("/archives/{archiveId}", h.readingList.AddArchiveToReadingList)
+			r.Delete("/archives/{archiveId}", h.readingList.RemoveArchiveFromReadingList)
+		})
 	})
 }
 
@@ -274,6 +296,7 @@ func mountArchiveDetailRoutes(r chi.Router, h apiHandlers) {
 		r.Delete("/pages/{index}/favorite", h.archive.RemoveFavoritePage)
 		r.Put("/rating", h.archive.SetRating)
 		r.Delete("/rating", h.archive.RemoveRating)
+		r.Get("/reading-lists", h.readingList.GetArchiveReadingLists)
 	})
 	r.Route("/api/archives/{id}/metadata", func(r chi.Router) {
 		r.With(requirePermission(auth.MetadataFetch)).Post("/", h.metadata.FetchMetadata)

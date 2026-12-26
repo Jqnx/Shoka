@@ -88,6 +88,13 @@ definitions:
       total:
         type: integer
     type: object
+  handlers.AddReadingListArchivesRequest:
+    properties:
+      ids:
+        items:
+          type: string
+        type: array
+    type: object
   handlers.ArchiveListResponse:
     properties:
       items:
@@ -100,6 +107,32 @@ definitions:
         type: integer
       total:
         type: integer
+    type: object
+  handlers.ArchiveReadingListResponse:
+    properties:
+      archive_count:
+        type: integer
+      contains:
+        type: boolean
+      created_at:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      previews:
+        items:
+          $ref: '#/definitions/handlers.ReadingListArchivePreview'
+        type: array
+      updated_at:
+        type: string
+    type: object
+  handlers.ArchiveReadingListsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/handlers.ArchiveReadingListResponse'
+        type: array
     type: object
   handlers.ArchiveResponse:
     properties:
@@ -911,6 +944,43 @@ definitions:
       slideshow_loop:
         type: boolean
       view_mode:
+        type: string
+    type: object
+  handlers.ReadingListArchivePreview:
+    properties:
+      cover_page:
+        type: integer
+      id:
+        type: string
+    type: object
+  handlers.ReadingListCollectionResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/handlers.ReadingListResponse'
+        type: array
+    type: object
+  handlers.ReadingListRequest:
+    properties:
+      name:
+        example: Read next
+        type: string
+    type: object
+  handlers.ReadingListResponse:
+    properties:
+      archive_count:
+        type: integer
+      created_at:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      previews:
+        items:
+          $ref: '#/definitions/handlers.ReadingListArchivePreview'
+        type: array
+      updated_at:
         type: string
     type: object
   handlers.ReorderLibrarySourcesRequest:
@@ -3052,6 +3122,35 @@ paths:
           schema:
             $ref: '#/definitions/response.Error'
       summary: Rate an archive
+      tags:
+      - archives
+  /api/archives/{id}/reading-lists:
+    get:
+      description: Returns all of the caller's reading lists in creation order, each
+        flagged with whether this archive belongs to it. Answers 404 when the archive
+        does not exist or is outside the caller's library scope.
+      parameters:
+      - description: Archive ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ArchiveReadingListsResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: List the current user's reading lists for an archive
       tags:
       - archives
   /api/archives/{id}/started:
@@ -5280,6 +5379,295 @@ paths:
       summary: Update the current user's reader settings
       tags:
       - reader-settings
+  /api/reading-lists:
+    get:
+      description: Returns the caller's reading lists, oldest created first. Each
+        list carries the count of archives in libraries the caller can access and
+        up to four most recently added archive covers for thumbnails.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ReadingListCollectionResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: List the current user's reading lists
+      tags:
+      - reading-lists
+    post:
+      consumes:
+      - application/json
+      description: Creates a named list for the caller. Names are trimmed and unique
+        per user, case-insensitively.
+      parameters:
+      - description: List name
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.ReadingListRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.ReadingListResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Create a reading list
+      tags:
+      - reading-lists
+  /api/reading-lists/{id}:
+    delete:
+      description: Deletes one of the caller's reading lists. Its archive memberships
+        are removed; the archives themselves are untouched.
+      parameters:
+      - description: Reading list ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Delete a reading list
+      tags:
+      - reading-lists
+    get:
+      description: Returns one of the caller's reading lists with its visible archive
+        count.
+      parameters:
+      - description: Reading list ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ReadingListResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Get a reading list
+      tags:
+      - reading-lists
+    patch:
+      consumes:
+      - application/json
+      description: Updates the caller-owned list's name. Names are trimmed and unique
+        per user, case-insensitively.
+      parameters:
+      - description: Reading list ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: New name
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.ReadingListRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ReadingListResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Rename a reading list
+      tags:
+      - reading-lists
+  /api/reading-lists/{id}/archives:
+    get:
+      description: Returns a page of the caller-owned list's archives, newest added
+        first, with the same metadata, progress, favorite, and rating fields as other
+        archive feeds. Archives in libraries the caller cannot access are omitted.
+      parameters:
+      - description: Reading list ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - default: 1
+        description: Page number (1-based)
+        in: query
+        name: page
+        type: integer
+      - default: 24
+        description: Items per page
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ArchiveListResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: List archives in a reading list
+      tags:
+      - reading-lists
+    post:
+      consumes:
+      - application/json
+      description: Adds the listed archives to one of the caller's lists. Ids that
+        don't resolve to an archive are reported in "failed" rather than failing the
+        request. A batch containing an archive the caller cannot access fails the
+        whole request with 403. Existing memberships count as succeeded without changing
+        their added_at timestamp.
+      parameters:
+      - description: Reading list ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Archives to add
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.AddReadingListArchivesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.BulkResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Add archives to a reading list in bulk
+      tags:
+      - reading-lists
+  /api/reading-lists/{id}/archives/{archiveId}:
+    delete:
+      description: Idempotently removes an archive from one of the caller's lists.
+        The archive itself is untouched; removing an absent membership is a no-op.
+      parameters:
+      - description: Reading list ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Archive ID
+        in: path
+        name: archiveId
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Remove an archive from a reading list
+      tags:
+      - reading-lists
+    put:
+      description: Idempotently adds an accessible archive to one of the caller's
+        lists. Existing memberships keep their original added_at timestamp.
+      parameters:
+      - description: Reading list ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Archive ID
+        in: path
+        name: archiveId
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Add an archive to a reading list
+      tags:
+      - reading-lists
   /api/search:
     get:
       description: Substring match (min 3 characters - shorter values return every

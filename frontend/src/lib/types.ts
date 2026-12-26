@@ -70,6 +70,27 @@ export type ArchiveListResponse = {
 	limit: number;
 };
 
+export type ReadingListArchivePreview = {
+	id: string;
+	cover_page: number;
+};
+
+export type ReadingList = {
+	id: string;
+	name: string;
+	archive_count: number;
+	created_at: string;
+	updated_at: string;
+	/** Up to four most recently added accessible covers, present on list listings. */
+	previews?: ReadingListArchivePreview[];
+};
+
+export type ReadingListCollection = { items: ReadingList[] };
+
+export type ArchiveReadingList = ReadingList & { contains: boolean };
+
+export type ArchiveReadingListCollection = { items: ArchiveReadingList[] };
+
 export type SortOption = 'latest' | 'title' | 'release';
 
 // The shape returned by POST /api/archives/{id}/metadata and

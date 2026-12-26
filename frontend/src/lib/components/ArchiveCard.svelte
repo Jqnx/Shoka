@@ -11,6 +11,7 @@
 		archive,
 		selectionMode = false,
 		selected = false,
+		lift = true,
 		onLongPress,
 		onToggle
 	}: {
@@ -18,6 +19,8 @@
 		/** When true, a plain click toggles selection instead of navigating. */
 		selectionMode?: boolean;
 		selected?: boolean;
+		/** Leave hover lift/shadow to the parent wrapper so sibling overlays move with the card. */
+		lift?: boolean;
 		/** Fired after a sustained press; the parent enters selection mode. */
 		onLongPress?: (id: string) => void;
 		onToggle?: (id: string) => void;
@@ -122,9 +125,9 @@
 	onclick={handleClick}
 	onkeydown={handleKeyDown}
 	oncontextmenu={handleContextMenu}
-	class="group relative flex h-full cursor-pointer touch-pan-y flex-col overflow-hidden rounded-lg border bg-card transition-all select-none hover:-translate-y-0.5 hover:shadow-md {selected
-		? 'border-primary ring-2 ring-primary'
-		: 'border-border'}"
+	class="group relative flex h-full cursor-pointer touch-pan-y flex-col overflow-hidden rounded-lg border bg-card select-none {lift
+		? 'transition-all hover:-translate-y-0.5 hover:shadow-md'
+		: ''} {selected ? 'border-primary ring-2 ring-primary' : 'border-border'}"
 >
 	<!-- Cover -->
 	<div class="relative aspect-[2/3] w-full overflow-hidden bg-muted">
