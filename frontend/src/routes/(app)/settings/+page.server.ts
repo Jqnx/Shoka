@@ -343,11 +343,11 @@ export const actions: Actions = {
 
 	createApiKey: async ({ fetch, request }) => {
 		const formData = await request.formData();
-		const expiresValue = formData.get('expires_at');
+		const expiryValue = formData.get('expiry');
 		const parsed = createApiKeySchema.safeParse({
 			name: formData.get('name'),
 			scopes: formData.getAll('scopes'),
-			expires_at: typeof expiresValue === 'string' ? expiresValue : ''
+			expiry: typeof expiryValue === 'string' ? expiryValue : ''
 		});
 		if (!parsed.success) {
 			return fail(400, {
@@ -356,21 +356,10 @@ export const actions: Actions = {
 			});
 		}
 
-		const { name, scopes, expires_at } = parsed.data;
-		let expiresAt: Date | null = null;
-		if (expires_at) {
-			expiresAt = new Date(`${expires_at}T23:59:59.999Z`);
-			if (
-				Number.isNaN(expiresAt.getTime()) ||
-				expiresAt.toISOString().slice(0, 10) !== expires_at ||
-				expiresAt.getTime() <= Date.now()
-			) {
-				return fail(400, {
-					action: 'createApiKey' as const,
-					error: 'Expiry date must be a valid future date.'
-				});
-			}
-		}
+		const { name, scopes, expiry } = parsed.data;
+		const expiryDays = expiry === 'never' ? 0 : Number(expiry);
+		const expiresAt =
+			expiryDays > 0 ? new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000) : null;
 
 		const res = await fetch('/api/api-keys', {
 			method: 'POST',
