@@ -21,7 +21,7 @@
 	import { profileSchema } from '$lib/schemas/profile';
 	import { changePasswordSchema } from '$lib/schemas/change-password';
 	import { API_KEY_EXPIRY_VALUES, type ApiKeyExpiry } from '$lib/schemas/api-key';
-	import { invalidateAll } from '$app/navigation';
+	import { afterNavigate, invalidateAll, replaceState } from '$app/navigation';
 	import ThemePreviewCard from '$lib/components/theme/ThemePreviewCard.svelte';
 	import ThemeEditorDialog from '$lib/components/theme/ThemeEditorDialog.svelte';
 	import AvatarCard from '$lib/components/settings/AvatarCard.svelte';
@@ -32,7 +32,68 @@
 
 	let { data, form } = $props();
 
-	let tab = $state('account');
+	type SettingsTab = 'account' | 'appearance' | 'api-keys';
+
+	function tabFromUrl(): SettingsTab {
+		const value = page.url.searchParams.get('tab');
+		return value === 'appearance' || value === 'api-keys' ? value : 'account';
+	}
+
+	// replaceState updates page.state, not page.url, so a tab clicked in this
+	// session must be read back from state - the URL still describes the
+	// page that was rendered.
+	function currentTab(): SettingsTab {
+		const stored = page.state?.tab;
+
+		return stored === 'account' || stored === 'appearance' || stored === 'api-keys'
+			? stored
+			: tabFromUrl();
+	}
+
+	// Seed from the action result for the no-JavaScript POST path.
+	// svelte-ignore state_referenced_locally
+	const hasActionResult =
+		form && (form.action === 'createApiKey' || form.action === 'revokeApiKey');
+
+	// The tab lives in the URL so reloads, bookmarks, and returning from a
+	// work keep the address bar naming what is visible. Render Account first
+	// so the no-JavaScript fallback keeps the Account forms reachable; the
+	// URL-selected tab is applied after the client router is initialized.
+	let tab = $state<SettingsTab>('account');
+	let actionResultTabApplied = false;
+
+	// afterNavigate fires for real navigations (including Back/Forward) but not
+	// for the replaceState used by tab clicks, so re-reading here keeps the
+	// visible tab aligned with the URL without undoing a tab switch.
+	afterNavigate(() => {
+		if (hasActionResult && !actionResultTabApplied) {
+			actionResultTabApplied = true;
+			tab = 'api-keys';
+			// Router starts immediately after afterNavigate callbacks finish;
+			// defer replaceState so the action URL is normalized safely.
+			queueMicrotask(() => writeTabToUrl('api-keys'));
+			return;
+		}
+		tab = currentTab();
+	});
+
+	function writeTabToUrl(value: SettingsTab) {
+		const params = new URLSearchParams(page.url.searchParams);
+		for (const key of [...params.keys()]) {
+			if (key.startsWith('/')) params.delete(key);
+		}
+		if (value === 'account') params.delete('tab');
+		else params.set('tab', value);
+
+		const query = params.toString();
+		replaceState(resolve(query ? `/settings?${query}` : '/settings'), { tab: value });
+	}
+
+	function setTab(next: string) {
+		const value: SettingsTab = next === 'appearance' || next === 'api-keys' ? next : 'account';
+		tab = value;
+		writeTabToUrl(value);
+	}
 
 	// --- API keys ---
 	const apiKeyExpiryLabels: Record<ApiKeyExpiry, string> = {
@@ -85,9 +146,6 @@
 	let createDialogOpen = $state(false);
 
 	onMount(() => {
-		if (form && (form.action === 'createApiKey' || form.action === 'revokeApiKey')) {
-			tab = 'api-keys';
-		}
 		if (createdKey || createError) createDialogOpen = true;
 	});
 
@@ -294,7 +352,7 @@
 
 <div class="mx-auto max-w-4xl p-4 sm:p-6">
 	<div class="settings-app">
-		<Tabs.Root bind:value={tab} class="gap-6">
+		<Tabs.Root bind:value={tab} onValueChange={setTab} class="gap-6">
 			<Tabs.List class="settings-js-only self-center">
 				<Tabs.Trigger value="account">Account</Tabs.Trigger>
 				<Tabs.Trigger value="appearance">Appearance</Tabs.Trigger>

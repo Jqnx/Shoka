@@ -23,7 +23,7 @@ declare global {
 		// interface Error {}
 		// interface PageData {}
 		interface PageState {
-			tab?: 'archives' | 'audio';
+			tab?: 'archives' | 'audio' | 'account' | 'appearance' | 'api-keys';
 		}
 		// interface Platform {}
 	}
