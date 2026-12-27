@@ -143,17 +143,32 @@ func buildAudioWhere(f AudioFilter) (string, []any) {
 	return sb.String(), args
 }
 
+const (
+	audioCircleExpr = "(SELECT c.name FROM audio_circle ac JOIN circle c ON c.id = ac.circle_id WHERE ac.audio_id = audio.id LIMIT 1)"
+	audioStatusExpr = "CASE WHEN audio_played.audio_id IS NULL THEN 0 WHEN audio_played.completed = 1 THEN 2 ELSE 1 END"
+)
+
 // AudioSortOptions holds every sort order accepted by GET /api/audio, in the
 // order they are offered to clients. SortOption and its clause are shared with
 // the archive list, so the clause is always a trusted constant.
 var AudioSortOptions = []SortOption{
-	{"title_asc", "Title (A–Z)", "audio.title ASC, audio.id ASC"},
-	{"title_desc", "Title (Z–A)", "audio.title DESC, audio.id ASC"},
+	{"title_asc", "Title (A–Z)", titleSortExpr("audio.title") + " COLLATE NOCASE ASC, audio.title ASC, audio.id ASC"},
+	{"title_desc", "Title (Z–A)", titleSortExpr("audio.title") + " COLLATE NOCASE DESC, audio.title ASC, audio.id ASC"},
+	{"circle_desc", "Circle (Z–A)", audioCircleExpr + " IS NULL, " + audioCircleExpr + " COLLATE NOCASE DESC, audio.title ASC, audio.id ASC"},
+	{"circle_asc", "Circle (A–Z)", audioCircleExpr + " IS NULL, " + audioCircleExpr + " COLLATE NOCASE ASC, audio.title ASC, audio.id ASC"},
+	{"language_desc", "Language (Z–A)", "audio.language IS NULL, audio.language COLLATE NOCASE DESC, audio.title ASC, audio.id ASC"},
+	{"language_asc", "Language (A–Z)", "audio.language IS NULL, audio.language COLLATE NOCASE ASC, audio.title ASC, audio.id ASC"},
+	{"duration_desc", "Duration (Longest–Shortest)", "audio.duration_seconds DESC, audio.title ASC, audio.id ASC"},
+	{"duration_asc", "Duration (Shortest–Longest)", "audio.duration_seconds ASC, audio.title ASC, audio.id ASC"},
 	{"release_date_desc", "Release Date (Newest)", "audio.release_date IS NULL, audio.release_date DESC, audio.id ASC"},
 	{"release_date_asc", "Release Date (Oldest)", "audio.release_date IS NULL, audio.release_date ASC, audio.id ASC"},
 	{"created_at_desc", "Date Added (Newest)", "audio.created_at DESC, audio.id ASC"},
 	{"created_at_asc", "Date Added (Oldest)", "audio.created_at ASC, audio.id ASC"},
 	{"played_at_desc", "Recently Played", "audio_played.played_at IS NULL, audio_played.played_at DESC, audio.id ASC"},
+	{"status_desc", "Status (Played–Unplayed)", audioStatusExpr + " DESC, audio.title ASC, audio.id ASC"},
+	{"status_asc", "Status (Unplayed–Played)", audioStatusExpr + " ASC, audio.title ASC, audio.id ASC"},
+	{"rating_desc", "Rating (High–Low)", "audio_rating.rating IS NULL, audio_rating.rating DESC, audio.title ASC, audio.id ASC"},
+	{"rating_asc", "Rating (Low–High)", "audio_rating.rating IS NULL, audio_rating.rating ASC, audio.title ASC, audio.id ASC"},
 }
 
 const defaultAudioSort = "title_asc"
@@ -177,14 +192,18 @@ func resolveAudioSort(sort string) string {
 	return "audio.title ASC, audio.id ASC"
 }
 
-// audioPlayedJoin adds the caller's play state only when it is needed for the
-// ordering, avoiding the extra join on every list request.
-func audioPlayedJoin(sort string) string {
-	if sort == "played_at_desc" {
+// audioSortJoin adds the caller's play or rating row only when the ordering
+// needs it, avoiding the extra join on every list request. The sorts are
+// mutually exclusive, so one user-id placeholder is enough.
+func audioSortJoin(sort string) string {
+	switch sort {
+	case "played_at_desc", "status_desc", "status_asc":
 		return "LEFT JOIN audio_played ON audio.id = audio_played.audio_id AND audio_played.user_id = ? "
+	case "rating_desc", "rating_asc":
+		return "LEFT JOIN audio_rating ON audio.id = audio_rating.audio_id AND audio_rating.user_id = ? "
+	default:
+		return ""
 	}
-
-	return ""
 }
 
 // ListAudio returns one page of audio works matching f, along with the total
@@ -199,17 +218,19 @@ func ListAudio(ctx context.Context, db *sql.DB, f AudioFilter) ([]AudioListRow, 
 		return nil, 0, fmt.Errorf("count audio: %w", err)
 	}
 
+	join := audioSortJoin(f.Sort)
+
 	//nolint:gosec // G202: concatenation is of trusted constants; all values are bound parameters
 	selectSQL := `SELECT audio.id, audio.title, audio.library_id, audio.duration_seconds,
 		audio.release_date, audio.language,
-		(SELECT c.name FROM audio_circle ac JOIN circle c ON c.id = ac.circle_id WHERE ac.audio_id = audio.id LIMIT 1) AS circle,
+		` + audioCircleExpr + ` AS circle,
 		audio.updated_at
 	FROM audio
 	JOIN library ON library.id = audio.library_id
-	` + audioPlayedJoin(f.Sort) + whereSQL + " ORDER BY " + resolveAudioSort(f.Sort) + " LIMIT ? OFFSET ?"
+	` + join + whereSQL + " ORDER BY " + resolveAudioSort(f.Sort) + " LIMIT ? OFFSET ?"
 
 	selectArgs := make([]any, 0, len(whereArgs)+3)
-	if f.Sort == "played_at_desc" {
+	if join != "" {
 		selectArgs = append(selectArgs, f.UserID)
 	}
 

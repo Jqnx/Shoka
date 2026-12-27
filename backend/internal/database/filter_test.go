@@ -59,6 +59,18 @@ CREATE TABLE archive_rating (
     PRIMARY KEY (archive_id, user_id)
 );
 
+CREATE TABLE artist (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE archive_artist (
+    archive_id TEXT NOT NULL REFERENCES archive (id) ON DELETE CASCADE,
+    artist_id INTEGER NOT NULL REFERENCES artist (id) ON DELETE CASCADE,
+    PRIMARY KEY (archive_id, artist_id)
+);
+
 CREATE VIRTUAL TABLE archive_fts USING fts5(
     archive_id UNINDEXED,
     title,
@@ -87,10 +99,34 @@ INSERT INTO archive_fts (archive_id, title) VALUES
     ('a2', 'Other needle two');
 `
 
+const archiveSortFixture = `
+INSERT INTO library (id, name, path, type) VALUES
+    ('lib1', 'Library One', '/lib1', 'doujinshi'),
+    ('lib2', 'Library Two', '/lib2', 'doujinshi');
+
+INSERT INTO archive (id, library_id, title, category, language, page_count, file_path, mod_time, created_at, updated_at) VALUES
+    ('s1', 'lib1', 'Alpha', 'manga', 'english', 20, '/lib1/s1.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+    ('s2', 'lib2', 'Beta', 'doujin', 'japanese', 60, '/lib2/s2.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00');
+
+INSERT INTO archive (id, library_id, title, page_count, file_path, mod_time, created_at, updated_at) VALUES
+    ('s3', 'lib1', 'Gamma', 100, '/lib1/s3.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00');
+
+INSERT INTO artist (id, name, count) VALUES (1, 'Zeta', 0), (2, 'Alpha', 0);
+INSERT INTO archive_artist (archive_id, artist_id) VALUES ('s1', 1), ('s2', 2);
+
+INSERT INTO reading_progress (archive_id, user_id, page, last_read, completed) VALUES
+    ('s1', 'user1', 0, '2026-01-01 00:00:00', 1),
+    ('s2', 'user1', 29, '2026-01-01 00:00:00', 0);
+
+INSERT INTO archive_rating (archive_id, user_id, rating) VALUES
+    ('s1', 'user1', 4),
+    ('s2', 'user1', 2);
+`
+
 func newArchiveListDB(t *testing.T) *sql.DB {
 	t.Helper()
 
-	db, err := sql.Open("sqlite3", ":memory:")
+	db, err := sql.Open(sqliteDriverName, ":memory:")
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -186,6 +222,241 @@ func TestBuildWhereLibraryScope(t *testing.T) {
 				t.Fatalf("args = %#v, want %#v", args, tc.wantArgs)
 			}
 		})
+	}
+}
+
+func TestArchiveSortOptions(t *testing.T) {
+	t.Parallel()
+
+	want := []string{
+		sortTitleAsc, sortTitleDesc,
+		"artists_desc", "artists_asc",
+		"category_desc", "category_asc",
+		sortLanguageDesc, sortLanguageAsc,
+		"release_date_desc", "release_date_asc",
+		"created_at_desc", "created_at_asc",
+		"page_count_desc", "page_count_asc",
+		"progress_desc", "progress_asc",
+		sortRatingDesc, sortRatingAsc,
+	}
+
+	got := make([]string, len(SortOptions))
+	for i, opt := range SortOptions {
+		got[i] = opt.Value
+	}
+
+	if !slices.Equal(got, want) {
+		t.Fatalf("SortOptions values = %v, want %v", got, want)
+	}
+}
+
+func TestListArchivesSort(t *testing.T) {
+	t.Parallel()
+
+	db, err := sql.Open(sqliteDriverName, ":memory:")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+
+	t.Cleanup(func() { _ = db.Close() })
+	db.SetMaxOpenConns(1)
+
+	if _, err := db.ExecContext(t.Context(), archiveListSchema+archiveSortFixture); err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+
+	tests := map[string]struct {
+		sort string
+		want []string
+	}{
+		"title ascending":     {sort: sortTitleAsc, want: []string{"s1", "s2", "s3"}},
+		"title descending":    {sort: sortTitleDesc, want: []string{"s3", "s2", "s1"}},
+		"artists descending":  {sort: "artists_desc", want: []string{"s1", "s2", "s3"}},
+		"artists ascending":   {sort: "artists_asc", want: []string{"s2", "s1", "s3"}},
+		"category descending": {sort: "category_desc", want: []string{"s1", "s2", "s3"}},
+		"category ascending":  {sort: "category_asc", want: []string{"s2", "s1", "s3"}},
+		"language descending": {sort: "language_desc", want: []string{"s2", "s1", "s3"}},
+		"language ascending":  {sort: "language_asc", want: []string{"s1", "s2", "s3"}},
+		"pages descending":    {sort: "page_count_desc", want: []string{"s3", "s2", "s1"}},
+		"pages ascending":     {sort: "page_count_asc", want: []string{"s1", "s2", "s3"}},
+		"progress descending": {sort: "progress_desc", want: []string{"s1", "s2", "s3"}},
+		"progress ascending":  {sort: "progress_asc", want: []string{"s2", "s1", "s3"}},
+		"rating descending":   {sort: "rating_desc", want: []string{"s1", "s2", "s3"}},
+		"rating ascending":    {sort: "rating_asc", want: []string{"s2", "s1", "s3"}},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rows, total, err := ListArchives(t.Context(), db, ArchiveFilter{
+				UserID: statusUserOne,
+				Sort:   tc.sort,
+				Limit:  10,
+			})
+			if err != nil {
+				t.Fatalf("ListArchives: %v", err)
+			}
+
+			ids := make([]string, len(rows))
+			for i, row := range rows {
+				ids[i] = row.ID
+			}
+
+			if !slices.Equal(ids, tc.want) {
+				t.Errorf("ids = %v, want %v", ids, tc.want)
+			}
+
+			if total != int64(len(tc.want)) {
+				t.Errorf("total = %d, want %d", total, len(tc.want))
+			}
+		})
+	}
+}
+
+func archiveIDsFromDB(t *testing.T, db *sql.DB, f ArchiveFilter) []string {
+	t.Helper()
+
+	rows, _, err := ListArchives(t.Context(), db, f)
+	if err != nil {
+		t.Fatalf("ListArchives: %v", err)
+	}
+
+	ids := make([]string, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+
+	return ids
+}
+
+func TestListArchivesCaseInsensitiveSorts(t *testing.T) {
+	t.Parallel()
+
+	db, err := sql.Open(sqliteDriverName, ":memory:")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+
+	t.Cleanup(func() { _ = db.Close() })
+	db.SetMaxOpenConns(1)
+
+	fixture := `
+INSERT INTO library (id, name, path, type) VALUES ('lib1', 'Library One', '/lib1', 'doujinshi');
+INSERT INTO archive (id, library_id, title, category, language, page_count, file_path, mod_time, created_at, updated_at) VALUES
+    ('c1', 'lib1', 'alpha', 'beta', 'japanese', 10, '/lib1/c1.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+    ('c2', 'lib1', 'Beta', 'Alpha', 'English', 10, '/lib1/c2.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+    ('c3', 'lib1', 'gamma', 'gamma', 'french', 10, '/lib1/c3.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00');
+INSERT INTO artist (id, name, count) VALUES (1, 'Zeta', 0), (2, 'alpha', 0), (3, 'Beta', 0), (4, 'gamma', 0);
+INSERT INTO archive_artist (archive_id, artist_id) VALUES ('c1', 1), ('c1', 2), ('c2', 3), ('c3', 4);
+`
+	if _, err := db.ExecContext(t.Context(), archiveListSchema+fixture); err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+
+	tests := map[string]struct {
+		sort string
+		want []string
+	}{
+		"title ascending":     {sort: sortTitleAsc, want: []string{"c1", "c2", "c3"}},
+		"title descending":    {sort: sortTitleDesc, want: []string{"c3", "c2", "c1"}},
+		"artists ascending":   {sort: "artists_asc", want: []string{"c1", "c2", "c3"}},
+		"artists descending":  {sort: "artists_desc", want: []string{"c3", "c2", "c1"}},
+		"category ascending":  {sort: "category_asc", want: []string{"c2", "c1", "c3"}},
+		"category descending": {sort: "category_desc", want: []string{"c3", "c1", "c2"}},
+		"language ascending":  {sort: sortLanguageAsc, want: []string{"c2", "c3", "c1"}},
+		"language descending": {sort: sortLanguageDesc, want: []string{"c1", "c3", "c2"}},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := archiveIDsFromDB(t, db, ArchiveFilter{
+				UserID: statusUserOne,
+				Sort:   tc.sort,
+				Limit:  10,
+			})
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("ids = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestListArchivesProgressSortClampsInProgress(t *testing.T) {
+	t.Parallel()
+
+	db, err := sql.Open(sqliteDriverName, ":memory:")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+
+	t.Cleanup(func() { _ = db.Close() })
+	db.SetMaxOpenConns(1)
+
+	fixture := `
+INSERT INTO library (id, name, path, type) VALUES ('lib1', 'Library One', '/lib1', 'doujinshi');
+INSERT INTO archive (id, library_id, title, page_count, file_path, mod_time, created_at, updated_at) VALUES
+    ('p1', 'lib1', 'Completed', 10, '/lib1/p1.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+    ('p2', 'lib1', 'Stale in progress', 10, '/lib1/p2.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+    ('p3', 'lib1', 'Normal in progress', 10, '/lib1/p3.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+    ('p4', 'lib1', 'Unread', 10, '/lib1/p4.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00');
+INSERT INTO reading_progress (archive_id, user_id, page, last_read, completed) VALUES
+    ('p1', 'user1', 9, '2026-01-01 00:00:00', 1),
+    ('p2', 'user1', 250, '2026-01-01 00:00:00', 0),
+    ('p3', 'user1', 4, '2026-01-01 00:00:00', 0);
+`
+	if _, err := db.ExecContext(t.Context(), archiveListSchema+fixture); err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+
+	desc := archiveIDsFromDB(t, db, ArchiveFilter{UserID: statusUserOne, Sort: "progress_desc", Limit: 10})
+	if want := []string{"p1", "p2", "p3", "p4"}; !slices.Equal(desc, want) {
+		t.Errorf("descending ids = %v, want %v", desc, want)
+	}
+
+	asc := archiveIDsFromDB(t, db, ArchiveFilter{UserID: statusUserOne, Sort: "progress_asc", Limit: 10})
+	if want := []string{"p3", "p2", "p1", "p4"}; !slices.Equal(asc, want) {
+		t.Errorf("ascending ids = %v, want %v", asc, want)
+	}
+}
+
+func TestListArchivesSortBracketedTitles(t *testing.T) {
+	t.Parallel()
+
+	db, err := sql.Open(sqliteDriverName, ":memory:")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+
+	t.Cleanup(func() { _ = db.Close() })
+	db.SetMaxOpenConns(1)
+
+	fixture := `
+INSERT INTO library (id, name, path, type) VALUES ('lib1', 'Library One', '/lib1', 'doujinshi');
+INSERT INTO archive (id, library_id, title, file_path, mod_time, created_at, updated_at) VALUES
+    ('b1', 'lib1', '[Zeta Circle] Jogging', '/lib1/b1.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+    ('b2', 'lib1', '(Zeta Group) Alpha', '/lib1/b2.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+    ('b3', 'lib1', 'Middle', '/lib1/b3.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+    ('b4', 'lib1', '[Circle] [Artist] 2 Beta', '/lib1/b4.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+    ('b5', 'lib1', '123 Numeric', '/lib1/b5.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+    ('b6', 'lib1', '[Circle] - (Artist) Bravo', '/lib1/b6.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+    ('b7', 'lib1', '[Circle] [Artist] [Series] Charlie', '/lib1/b7.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+    ('b8', 'lib1', '[Circle] 2nd Season', '/lib1/b8.zip', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00');
+`
+	if _, err := db.ExecContext(t.Context(), archiveListSchema+fixture); err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+
+	asc := archiveIDsFromDB(t, db, ArchiveFilter{UserID: statusUserOne, Sort: sortTitleAsc, Limit: 10})
+	if want := []string{"b5", "b4", "b8", "b2", "b6", "b7", "b1", "b3"}; !slices.Equal(asc, want) {
+		t.Errorf("ascending ids = %v, want %v", asc, want)
+	}
+
+	desc := archiveIDsFromDB(t, db, ArchiveFilter{UserID: statusUserOne, Sort: sortTitleDesc, Limit: 10})
+	if want := []string{"b3", "b1", "b7", "b6", "b2", "b8", "b4", "b5"}; !slices.Equal(desc, want) {
+		t.Errorf("descending ids = %v, want %v", desc, want)
 	}
 }
 

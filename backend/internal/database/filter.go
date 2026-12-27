@@ -60,17 +60,30 @@ type SortOption struct {
 // needs two comparable points). Backs the has_phash filter.
 const hasNoPHashExpr = "(archive.phash_p0 IS NULL AND archive.phash_p25 IS NULL AND archive.phash_p50 IS NULL AND archive.phash_p75 IS NULL)"
 
+const (
+	archiveFirstArtistExpr = "(SELECT a.name FROM archive_artist aa JOIN artist a ON a.id = aa.artist_id WHERE aa.archive_id = archive.id ORDER BY a.name COLLATE NOCASE ASC, a.name ASC LIMIT 1)"
+	archiveProgressExpr    = "CASE WHEN reading_progress.completed = 1 THEN 101 ELSE MIN(100.0, COALESCE(CAST(reading_progress.page + 1 AS REAL) / NULLIF(archive.page_count, 0) * 100, 0)) END"
+)
+
 // SortOptions holds every sort order accepted by the archive list, in the
 // order they are offered to clients.
 var SortOptions = []SortOption{
-	{"title_asc", "Title (A–Z)", "archive.title ASC"},
-	{"title_desc", "Title (Z–A)", "archive.title DESC"},
+	{"title_asc", "Title (A–Z)", titleSortExpr("archive.title") + " COLLATE NOCASE ASC, archive.title ASC, archive.id ASC"},
+	{"title_desc", "Title (Z–A)", titleSortExpr("archive.title") + " COLLATE NOCASE DESC, archive.title ASC, archive.id ASC"},
+	{"artists_desc", "Artists (Z–A)", archiveFirstArtistExpr + " IS NULL, " + archiveFirstArtistExpr + " COLLATE NOCASE DESC, archive.title ASC, archive.id ASC"},
+	{"artists_asc", "Artists (A–Z)", archiveFirstArtistExpr + " IS NULL, " + archiveFirstArtistExpr + " COLLATE NOCASE ASC, archive.title ASC, archive.id ASC"},
+	{"category_desc", "Category (Z–A)", "archive.category IS NULL, archive.category COLLATE NOCASE DESC, archive.title ASC, archive.id ASC"},
+	{"category_asc", "Category (A–Z)", "archive.category IS NULL, archive.category COLLATE NOCASE ASC, archive.title ASC, archive.id ASC"},
+	{"language_desc", "Language (Z–A)", "archive.language IS NULL, archive.language COLLATE NOCASE DESC, archive.title ASC, archive.id ASC"},
+	{"language_asc", "Language (A–Z)", "archive.language IS NULL, archive.language COLLATE NOCASE ASC, archive.title ASC, archive.id ASC"},
 	{"release_date_desc", "Release Date (Newest)", "archive.release_date DESC"},
 	{"release_date_asc", "Release Date (Oldest)", "archive.release_date ASC"},
 	{"created_at_desc", "Date Added (Newest)", "archive.created_at DESC"},
 	{"created_at_asc", "Date Added (Oldest)", "archive.created_at ASC"},
 	{"page_count_desc", "Page Count (High–Low)", "archive.page_count DESC"},
 	{"page_count_asc", "Page Count (Low–High)", "archive.page_count ASC"},
+	{"progress_desc", "Progress (Most–Least)", "reading_progress.archive_id IS NULL, " + archiveProgressExpr + " DESC, archive.title ASC, archive.id ASC"},
+	{"progress_asc", "Progress (Least–Most)", "reading_progress.archive_id IS NULL, " + archiveProgressExpr + " ASC, archive.title ASC, archive.id ASC"},
 	{"rating_desc", "Rating (High–Low)", "archive_rating.rating IS NULL, archive_rating.rating DESC"},
 	{"rating_asc", "Rating (Low–High)", "archive_rating.rating IS NULL, archive_rating.rating ASC"},
 }

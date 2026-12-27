@@ -442,7 +442,7 @@ func archiveFilterFromRequest(r *http.Request) database.ArchiveFilter {
 //	@Param			q			query		string		false	"Full-text search over title, summary, artists, tags, parodies, circles, characters, category (substring match, min 3 characters - shorter values are ignored)"
 //	@Param			page		query		int		false	"Page number (1-based)"							default(1)
 //	@Param			limit		query		int		false	"Items per page"								default(24)
-//	@Param			sort		query		string		false	"Sort order (title_asc, title_desc, release_date_asc, release_date_desc, created_at_asc, created_at_desc, page_count_asc, page_count_desc, rating_asc, rating_desc)"
+//	@Param			sort		query		string		false	"Sort order (title_asc, title_desc, artists_desc, artists_asc, category_desc, category_asc, language_desc, language_asc, release_date_asc, release_date_desc, created_at_asc, created_at_desc, page_count_asc, page_count_desc, progress_desc, progress_asc, rating_asc, rating_desc)"
 //	@Param			artist		query		[]string	false	"Filter by artist name(s); archive must have all"
 //	@Param			tag			query		[]string	false	"Filter by tag name(s); archive must have all"
 //	@Param			character	query		[]string	false	"Filter by character name(s); archive must have all"

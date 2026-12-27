@@ -12,6 +12,7 @@
 		selectionMode = false,
 		selected = false,
 		lift = true,
+		layout = 'grid',
 		onLongPress,
 		onToggle
 	}: {
@@ -21,6 +22,8 @@
 		selected?: boolean;
 		/** Leave hover lift/shadow to the parent wrapper so sibling overlays move with the card. */
 		lift?: boolean;
+		/** Grid covers or a compact horizontal row for library list view. */
+		layout?: 'grid' | 'list';
 		/** Fired after a sustained press; the parent enters selection mode. */
 		onLongPress?: (id: string) => void;
 		onToggle?: (id: string) => void;
@@ -31,6 +34,11 @@
 	// as left, instead of a bare library link.
 	const from = $derived(page.url.pathname + page.url.search);
 	const href = $derived(resolve(`/a/${archive.id}?from=${encodeURIComponent(from)}`));
+	const progressLabel = $derived.by(() => {
+		if (!archive.progress) return '—';
+		if (archive.progress.completed) return 'Completed';
+		return `${progressPercent(archive.progress, archive.page_count)}%`;
+	});
 
 	const LONG_PRESS_MS = 800;
 	// A press that drifts further than this is a scroll/drag, not a hold -
@@ -125,35 +133,44 @@
 	onclick={handleClick}
 	onkeydown={handleKeyDown}
 	oncontextmenu={handleContextMenu}
-	class="group relative flex h-full cursor-pointer touch-pan-y flex-col overflow-hidden rounded-lg border bg-card select-none {lift
+	class="group relative {layout === 'list'
+		? 'grid cursor-pointer touch-pan-y grid-cols-[32px_minmax(0,1fr)_56px] items-center gap-x-3 overflow-hidden rounded-md border bg-card px-2 py-1.5 select-none hover:bg-muted/40 md:grid-cols-[32px_minmax(0,1.6fr)_minmax(0,1.1fr)_56px_88px] lg:grid-cols-[32px_minmax(0,1.6fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_56px_88px_56px] xl:grid-cols-[32px_minmax(0,1.8fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_56px_72px_56px]'
+		: 'flex h-full cursor-pointer touch-pan-y flex-col overflow-hidden rounded-lg border bg-card select-none'} {layout ===
+		'grid' && lift
 		? 'transition-all hover:-translate-y-0.5 hover:shadow-md'
 		: ''} {selected ? 'border-primary ring-2 ring-primary' : 'border-border'}"
 >
 	<!-- Cover -->
-	<div class="relative aspect-[2/3] w-full overflow-hidden bg-muted">
+	<div
+		class="relative aspect-[2/3] {layout === 'list'
+			? 'w-8 shrink-0 rounded'
+			: 'w-full'} overflow-hidden bg-muted"
+	>
 		<ArchiveCover
 			{archive}
 			mouseOnly={onLongPress !== undefined}
 			class="absolute inset-0 size-full object-cover"
 		/>
-		<div
-			class="pointer-events-none absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-black/80 via-black/30 to-transparent opacity-0 transition-opacity group-hover:opacity-100"
-		></div>
+		{#if layout === 'grid'}
+			<div
+				class="pointer-events-none absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-black/80 via-black/30 to-transparent opacity-0 transition-opacity group-hover:opacity-100"
+			></div>
 
-		{#if archive.progress}
-			<div class="pointer-events-none absolute inset-x-0 top-0 h-1.5">
-				<div
-					class="h-full bg-sidebar-primary transition-all"
-					style="width: {progressPercent(archive.progress, archive.page_count)}%"
-				></div>
+			{#if archive.progress}
+				<div class="pointer-events-none absolute inset-x-0 top-0 h-1.5">
+					<div
+						class="h-full bg-sidebar-primary transition-all"
+						style="width: {progressPercent(archive.progress, archive.page_count)}%"
+					></div>
+				</div>
+			{/if}
+
+			<div class="pointer-events-none absolute top-1.5 right-1.5">
+				<span class="rounded bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white/90">
+					{archive.page_count}p
+				</span>
 			</div>
 		{/if}
-
-		<div class="pointer-events-none absolute top-1.5 right-1.5">
-			<span class="rounded bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white/90">
-				{archive.page_count}p
-			</span>
-		</div>
 
 		{#if selectionMode}
 			<div class="absolute inset-0 bg-primary/10"></div>
@@ -171,23 +188,72 @@
 		{/if}
 	</div>
 
-	<!-- Card body -->
-	<div class="flex flex-col gap-1 p-2">
-		<p
-			class="line-clamp-2 text-xs leading-tight font-medium text-card-foreground group-hover:text-foreground"
-		>
-			{archive.title}
-		</p>
-		{#if archive.artists?.length}
-			<p class="truncate text-xs text-muted-foreground">{archive.artists.join(', ')}</p>
-		{/if}
-		<div class="mt-0.5 flex flex-wrap gap-1">
-			{#if archive.category}
-				<Badge variant="secondary" class="h-4 px-1.5 text-[11px]">{archive.category}</Badge>
+	{#if layout === 'grid'}
+		<!-- Card body -->
+		<div class="flex flex-col gap-1 p-2">
+			<p
+				class="line-clamp-2 text-xs leading-tight font-medium text-card-foreground group-hover:text-foreground"
+			>
+				{archive.title}
+			</p>
+			{#if archive.artists?.length}
+				<p class="truncate text-xs text-muted-foreground">{archive.artists.join(', ')}</p>
 			{/if}
-			{#if archive.language}
-				<Badge variant="outline" class="h-4 px-1.5 text-[11px]">{archive.language}</Badge>
+			<div class="mt-0.5 flex flex-wrap gap-1">
+				{#if archive.category}
+					<Badge variant="secondary" class="h-4 px-1.5 text-[11px]">{archive.category}</Badge>
+				{/if}
+				{#if archive.language}
+					<Badge variant="outline" class="h-4 px-1.5 text-[11px]">{archive.language}</Badge>
+				{/if}
+			</div>
+		</div>
+	{:else}
+		<div class="flex min-w-0 items-center gap-2">
+			<span
+				class="min-w-0 flex-1 truncate text-xs font-medium text-card-foreground group-hover:text-foreground"
+				title={archive.title}
+			>
+				{archive.title}
+			</span>
+			{#if archive.progress}
+				<span
+					class="shrink-0 text-[10px] leading-none text-muted-foreground tabular-nums md:hidden"
+					title="Reading progress"
+				>
+					{progressLabel}
+				</span>
 			{/if}
 		</div>
-	</div>
+		<span
+			class="hidden min-w-0 truncate text-xs text-muted-foreground md:block"
+			title={archive.artists?.join(', ')}
+		>
+			{archive.artists?.length ? archive.artists.join(', ') : '—'}
+		</span>
+		<span
+			class="hidden min-w-0 truncate text-xs text-muted-foreground lg:block"
+			title={archive.category ?? undefined}
+		>
+			{archive.category || '—'}
+		</span>
+		<span
+			class="hidden min-w-0 truncate text-xs text-muted-foreground xl:block"
+			title={archive.language ?? undefined}
+		>
+			{archive.language || '—'}
+		</span>
+		<span class="text-right text-xs text-muted-foreground tabular-nums">
+			{archive.page_count}p
+		</span>
+		<span class="hidden min-w-0 truncate text-xs text-muted-foreground md:block">
+			{progressLabel}
+		</span>
+		<span
+			class="hidden text-right text-xs text-muted-foreground tabular-nums lg:block"
+			title={archive.rating ? `${archive.rating} out of 5 stars` : undefined}
+		>
+			{archive.rating ? `★ ${archive.rating}` : '—'}
+		</span>
+	{/if}
 </a>
