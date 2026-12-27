@@ -1351,7 +1351,7 @@
                     },
                     {
                         "type": "string",
-                        "description": "Sort order (title_asc, title_desc, release_date_asc, release_date_desc, created_at_asc, created_at_desc, page_count_asc, page_count_desc, rating_asc, rating_desc)",
+                        "description": "Sort order (title_asc, title_desc, artists_desc, artists_asc, category_desc, category_asc, language_desc, language_asc, release_date_asc, release_date_desc, created_at_asc, created_at_desc, page_count_asc, page_count_desc, progress_desc, progress_asc, rating_asc, rating_desc)",
                         "name": "sort",
                         "in": "query"
                     },

@@ -12,8 +12,14 @@ import (
 
 // Ids the sort cases reuse; audioOne/audioTwo are shared with custom_test.go.
 const (
-	audioListUser = "user1"
-	audioThree    = "au3"
+	audioListUser    = "user1"
+	audioThree       = "au3"
+	sortTitleAsc     = "title_asc"
+	sortTitleDesc    = "title_desc"
+	sortLanguageDesc = "language_desc"
+	sortLanguageAsc  = "language_asc"
+	sortRatingDesc   = "rating_desc"
+	sortRatingAsc    = "rating_asc"
 )
 
 const audioListSchema = `
@@ -59,26 +65,40 @@ CREATE TABLE audio_played (
     completed INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (audio_id, user_id)
 );
+
+CREATE TABLE audio_rating (
+    audio_id TEXT NOT NULL REFERENCES audio (id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL,
+    rating INTEGER NOT NULL,
+    PRIMARY KEY (audio_id, user_id)
+);
 `
 
 const audioListFixture = `
 INSERT INTO library (id, name, path, type) VALUES ('lib1', 'Audio', '/audio', 'audio');
 
-INSERT INTO audio (id, library_id, title, folder_path, mod_time, created_at, updated_at, release_date) VALUES
-    ('au1', 'lib1', 'Beta', '/audio/au1', '2026-01-01', '2026-01-01', '2026-01-01', '2026-01-02'),
-    ('au2', 'lib1', 'Alpha', '/audio/au2', '2026-01-01', '2026-01-03', '2026-01-01', '2026-01-01'),
-    ('au3', 'lib1', 'Gamma', '/audio/au3', '2026-01-01', '2026-01-02', '2026-01-01', NULL);
+INSERT INTO audio (id, library_id, title, folder_path, mod_time, created_at, updated_at, release_date, duration_seconds, language) VALUES
+    ('au1', 'lib1', 'Beta', '/audio/au1', '2026-01-01', '2026-01-01', '2026-01-01', '2026-01-02', 300, 'japanese'),
+    ('au2', 'lib1', 'Alpha', '/audio/au2', '2026-01-01', '2026-01-03', '2026-01-01', '2026-01-01', 100, 'english'),
+    ('au3', 'lib1', 'Gamma', '/audio/au3', '2026-01-01', '2026-01-02', '2026-01-01', NULL, 200, NULL);
+
+INSERT INTO circle (id, name, count) VALUES (1, 'Zeta', 0), (2, 'Alpha', 0);
+INSERT INTO audio_circle (audio_id, circle_id) VALUES ('au1', 1), ('au2', 2);
 
 INSERT INTO audio_played (audio_id, user_id, played_at, completed) VALUES
     ('au1', 'user1', '2026-02-01', 1),
-    ('au3', 'user1', '2026-02-03', 1),
+    ('au3', 'user1', '2026-02-03', 0),
     ('au2', 'user2', '2026-02-04', 1);
+
+INSERT INTO audio_rating (audio_id, user_id, rating) VALUES
+    ('au1', 'user1', 4),
+    ('au2', 'user1', 2);
 `
 
 func newAudioListDB(t *testing.T) *sql.DB {
 	t.Helper()
 
-	db, err := sql.Open("sqlite3", ":memory:")
+	db, err := sql.Open(sqliteDriverName, ":memory:")
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -97,7 +117,13 @@ func newAudioListDB(t *testing.T) *sql.DB {
 func audioIDs(t *testing.T, f AudioFilter) []string {
 	t.Helper()
 
-	rows, _, err := ListAudio(t.Context(), newAudioListDB(t), f)
+	return audioIDsFromDB(t, newAudioListDB(t), f)
+}
+
+func audioIDsFromDB(t *testing.T, db *sql.DB, f AudioFilter) []string {
+	t.Helper()
+
+	rows, _, err := ListAudio(t.Context(), db, f)
 	if err != nil {
 		t.Fatalf("ListAudio: %v", err)
 	}
@@ -133,6 +159,50 @@ func TestListAudioSort(t *testing.T) {
 			filter: AudioFilter{Sort: "played_at_desc", Limit: 10, UserID: audioListUser},
 			want:   []string{audioThree, audioOne, audioTwo},
 		},
+		"circle descending, missing last": {
+			filter: AudioFilter{Sort: "circle_desc", Limit: 10, UserID: audioListUser},
+			want:   []string{audioOne, audioTwo, audioThree},
+		},
+		"circle ascending, missing last": {
+			filter: AudioFilter{Sort: "circle_asc", Limit: 10, UserID: audioListUser},
+			want:   []string{audioTwo, audioOne, audioThree},
+		},
+		"language descending, missing last": {
+			filter: AudioFilter{Sort: sortLanguageDesc, Limit: 10, UserID: audioListUser},
+			want:   []string{audioOne, audioTwo, audioThree},
+		},
+		"language ascending, missing last": {
+			filter: AudioFilter{Sort: sortLanguageAsc, Limit: 10, UserID: audioListUser},
+			want:   []string{audioTwo, audioOne, audioThree},
+		},
+		"duration descending": {
+			filter: AudioFilter{Sort: "duration_desc", Limit: 10, UserID: audioListUser},
+			want:   []string{audioOne, audioThree, audioTwo},
+		},
+		"duration ascending": {
+			filter: AudioFilter{Sort: "duration_asc", Limit: 10, UserID: audioListUser},
+			want:   []string{audioTwo, audioThree, audioOne},
+		},
+		"status descending": {
+			filter: AudioFilter{Sort: "status_desc", Limit: 10, UserID: audioListUser},
+			want:   []string{audioOne, audioThree, audioTwo},
+		},
+		"status ascending": {
+			filter: AudioFilter{Sort: "status_asc", Limit: 10, UserID: audioListUser},
+			want:   []string{audioTwo, audioThree, audioOne},
+		},
+		"rating descending, missing last": {
+			filter: AudioFilter{Sort: sortRatingDesc, Limit: 10, UserID: audioListUser},
+			want:   []string{audioOne, audioTwo, audioThree},
+		},
+		"rating ascending, missing last": {
+			filter: AudioFilter{Sort: sortRatingAsc, Limit: 10, UserID: audioListUser},
+			want:   []string{audioTwo, audioOne, audioThree},
+		},
+		"rating sort is scoped to the caller": {
+			filter: AudioFilter{Sort: sortRatingDesc, Limit: 10, UserID: "user2"},
+			want:   []string{audioTwo, audioOne, audioThree},
+		},
 		"only played works": {
 			filter: AudioFilter{
 				Sort:       "played_at_desc",
@@ -152,6 +222,84 @@ func TestListAudioSort(t *testing.T) {
 				t.Errorf("ids = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestListAudioCaseInsensitiveSorts(t *testing.T) {
+	t.Parallel()
+
+	db, err := sql.Open(sqliteDriverName, ":memory:")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+
+	t.Cleanup(func() { _ = db.Close() })
+	db.SetMaxOpenConns(1)
+
+	fixture := `
+INSERT INTO library (id, name, path, type) VALUES ('lib1', 'Audio', '/audio', 'audio');
+INSERT INTO audio (id, library_id, title, folder_path, mod_time, created_at, updated_at, language) VALUES
+    ('c1', 'lib1', 'alpha', '/audio/c1', '2026-01-01', '2026-01-01', '2026-01-01', 'japanese'),
+    ('c2', 'lib1', 'Beta', '/audio/c2', '2026-01-01', '2026-01-01', '2026-01-01', 'English'),
+    ('c3', 'lib1', 'gamma', '/audio/c3', '2026-01-01', '2026-01-01', '2026-01-01', 'french');
+INSERT INTO circle (id, name, count) VALUES (1, 'Zeta', 0), (2, 'Beta', 0), (3, 'gamma', 0);
+INSERT INTO audio_circle (audio_id, circle_id) VALUES ('c1', 1), ('c2', 2), ('c3', 3);
+`
+	if _, err := db.ExecContext(t.Context(), audioListSchema+fixture); err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+
+	tests := map[string]struct {
+		sort string
+		want []string
+	}{
+		"title ascending":     {sort: sortTitleAsc, want: []string{"c1", "c2", "c3"}},
+		"title descending":    {sort: sortTitleDesc, want: []string{"c3", "c2", "c1"}},
+		"circle ascending":    {sort: "circle_asc", want: []string{"c2", "c3", "c1"}},
+		"circle descending":   {sort: "circle_desc", want: []string{"c1", "c3", "c2"}},
+		"language ascending":  {sort: sortLanguageAsc, want: []string{"c2", "c3", "c1"}},
+		"language descending": {sort: sortLanguageDesc, want: []string{"c1", "c3", "c2"}},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := audioIDsFromDB(t, db, AudioFilter{
+				UserID: audioListUser,
+				Sort:   tc.sort,
+				Limit:  10,
+			})
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("ids = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestListAudioSortBracketedTitles(t *testing.T) {
+	t.Parallel()
+
+	db := newAudioListDB(t)
+	if _, err := db.ExecContext(t.Context(), `
+INSERT INTO audio (id, library_id, title, folder_path, mod_time, created_at, updated_at) VALUES
+    ('au4', 'lib1', '(Circle) Delta', '/audio/au4', '2026-01-01', '2026-01-01', '2026-01-01'),
+    ('au5', 'lib1', '[Artist] Echo', '/audio/au5', '2026-01-01', '2026-01-01', '2026-01-01'),
+    ('au6', 'lib1', '[Circle] - (Artist) Foxtrot', '/audio/au6', '2026-01-01', '2026-01-01', '2026-01-01'),
+    ('au7', 'lib1', '[Circle] [Artist] [Series] Golf', '/audio/au7', '2026-01-01', '2026-01-01', '2026-01-01'),
+    ('au8', 'lib1', '[Circle] 2nd Season', '/audio/au8', '2026-01-01', '2026-01-01', '2026-01-01');
+`); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+
+	asc := audioIDsFromDB(t, db, AudioFilter{UserID: audioListUser, Sort: sortTitleAsc, Limit: 10})
+	if want := []string{"au8", audioTwo, audioOne, "au4", "au5", "au6", audioThree, "au7"}; !slices.Equal(asc, want) {
+		t.Errorf("ascending ids = %v, want %v", asc, want)
+	}
+
+	desc := audioIDsFromDB(t, db, AudioFilter{UserID: audioListUser, Sort: sortTitleDesc, Limit: 10})
+	if want := []string{"au7", audioThree, "au6", "au5", "au4", audioOne, audioTwo, "au8"}; !slices.Equal(desc, want) {
+		t.Errorf("descending ids = %v, want %v", desc, want)
 	}
 }
 
@@ -218,10 +366,15 @@ func TestAudioSortOptions(t *testing.T) {
 	t.Parallel()
 
 	want := []string{
-		"title_asc", "title_desc",
+		sortTitleAsc, sortTitleDesc,
+		"circle_desc", "circle_asc",
+		sortLanguageDesc, sortLanguageAsc,
+		"duration_desc", "duration_asc",
 		"release_date_desc", "release_date_asc",
 		"created_at_desc", "created_at_asc",
 		"played_at_desc",
+		"status_desc", "status_asc",
+		sortRatingDesc, sortRatingAsc,
 	}
 
 	got := make([]string, len(AudioSortOptions))

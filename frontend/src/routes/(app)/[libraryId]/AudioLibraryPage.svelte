@@ -6,6 +6,7 @@
 	import AudioSidebar from '$lib/components/AudioSidebar.svelte';
 	import FiltersTrigger from '$lib/components/FiltersTrigger.svelte';
 	import BulkEditAudioDialog from '$lib/components/BulkEditAudioDialog.svelte';
+	import { libraryView } from '$lib/libraryView.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import {
@@ -15,7 +16,11 @@
 		Ellipsis,
 		Check,
 		RotateCcw,
-		Shuffle
+		Shuffle,
+		LayoutGrid,
+		List,
+		ArrowDown,
+		ArrowUp
 	} from '@lucide/svelte';
 	import { enhance } from '$app/forms';
 	import type { ActionResult } from '@sveltejs/kit';
@@ -71,11 +76,28 @@
 		data.sortOptions.find((opt) => opt.value === sortValue)?.display_name ?? 'Sort'
 	);
 
-	function updateParam(name: string, value: string) {
+	function updateParam(name: string, value: string | null) {
 		const params = new URLSearchParams(page.url.searchParams);
-		params.set(name, value);
+		if (value === null) params.delete(name);
+		else params.set(name, value);
 		params.delete('page');
 		goto(resolve(`${page.url.pathname}?${params}`), { noScroll: true, keepFocus: true });
+	}
+
+	type ColumnSort = 'desc' | 'asc';
+
+	function columnSort(desc: string, asc: string): ColumnSort | null {
+		if (sortValue === desc) return 'desc';
+		if (sortValue === asc) return 'asc';
+		return null;
+	}
+
+	function cycleColumnSort(desc: string, asc: string) {
+		const direction = columnSort(desc, asc);
+		if (direction === null) updateParam('sort', desc);
+		else if (direction === 'desc') updateParam('sort', asc === DEFAULT_SORT ? null : asc);
+		else if (asc === DEFAULT_SORT) updateParam('sort', desc);
+		else updateParam('sort', null);
 	}
 
 	function exitSelection() {
@@ -124,6 +146,29 @@
 	}
 </script>
 
+{#snippet sortHeader(label: string, desc: string, asc: string, alignEnd = false)}
+	{@const direction = columnSort(desc, asc)}
+	<button
+		type="button"
+		class={cn(
+			'flex w-full min-w-0 items-center gap-1 rounded-sm text-left hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none',
+			alignEnd ? 'justify-end' : 'justify-start',
+			direction ? 'text-foreground' : ''
+		)}
+		aria-label={`Sort by ${label}${
+			direction ? `, currently ${direction === 'desc' ? 'descending' : 'ascending'}` : ''
+		}`}
+		onclick={() => cycleColumnSort(desc, asc)}
+	>
+		<span class="truncate">{label}</span>
+		{#if direction === 'desc'}
+			<ArrowDown class="size-3 shrink-0" aria-hidden="true" />
+		{:else if direction === 'asc'}
+			<ArrowUp class="size-3 shrink-0" aria-hidden="true" />
+		{/if}
+	</button>
+{/snippet}
+
 {#snippet bulkItem(action: string, label: string, Icon: typeof Check, played?: string)}
 	<form method="POST" {action} use:enhance={bulkSubmit}>
 		{#each selectedList as id (id)}
@@ -168,7 +213,7 @@
 				{/if}
 			</div>
 
-			<div class="flex items-center gap-2">
+			<div class="flex flex-wrap items-center gap-2">
 				{#if selectionMode}
 					{#if canEdit}
 						<BulkEditAudioDialog
@@ -245,6 +290,31 @@
 						</Select.Content>
 					</Select.Root>
 
+					<div
+						class="inline-flex items-center gap-0.5 rounded-md border border-border p-0.5"
+						role="group"
+						aria-label="View layout"
+					>
+						<Button
+							variant={libraryView.view === 'grid' ? 'secondary' : 'ghost'}
+							size="icon-sm"
+							aria-label="Grid view"
+							aria-pressed={libraryView.view === 'grid'}
+							onclick={() => libraryView.set('grid')}
+						>
+							<LayoutGrid class="size-3.5" />
+						</Button>
+						<Button
+							variant={libraryView.view === 'list' ? 'secondary' : 'ghost'}
+							size="icon-sm"
+							aria-label="List view"
+							aria-pressed={libraryView.view === 'list'}
+							onclick={() => libraryView.set('list')}
+						>
+							<List class="size-3.5" />
+						</Button>
+					</div>
+
 					<FiltersTrigger />
 				{/if}
 			</div>
@@ -273,10 +343,36 @@
 					<p class="text-base font-medium text-foreground">No audio found</p>
 				</div>
 			{:else}
-				<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+				{#if libraryView.view === 'list' && !selectionMode}
+					<div
+						class="mb-1 grid grid-cols-[48px_minmax(0,1fr)_72px] items-center gap-x-3 border border-transparent border-b-border px-2 pb-1.5 text-xs font-medium text-muted-foreground md:grid-cols-[48px_minmax(0,1.5fr)_minmax(0,1.1fr)_72px_80px] lg:grid-cols-[48px_minmax(0,1.8fr)_minmax(0,1.2fr)_minmax(0,1fr)_72px_80px_56px]"
+					>
+						<span></span>
+						{@render sortHeader('Title', 'title_desc', 'title_asc')}
+						<div class="hidden min-w-0 md:block">
+							{@render sortHeader('Circle', 'circle_desc', 'circle_asc')}
+						</div>
+						<div class="hidden min-w-0 lg:block">
+							{@render sortHeader('Language', 'language_desc', 'language_asc')}
+						</div>
+						{@render sortHeader('Duration', 'duration_desc', 'duration_asc', true)}
+						<div class="hidden min-w-0 md:block">
+							{@render sortHeader('Status', 'status_desc', 'status_asc')}
+						</div>
+						<div class="hidden min-w-0 lg:block">
+							{@render sortHeader('Rating', 'rating_desc', 'rating_asc', true)}
+						</div>
+					</div>
+				{/if}
+				<div
+					class={libraryView.view === 'grid'
+						? 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4'
+						: 'flex flex-col gap-1'}
+				>
 					{#each data.audio as work (work.id)}
 						<AudioCard
 							audio={work}
+							layout={libraryView.view}
 							{selectionMode}
 							selected={selectedIds.has(work.id)}
 							onLongPress={startSelection}

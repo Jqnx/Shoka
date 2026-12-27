@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"github.com/pressly/goose/v3"
-
-	_ "github.com/mattn/go-sqlite3" // registers the "sqlite3" driver for database/sql
 )
 
 // DatabaseFile is the name of the SQLite database file stored in config.DataDir.
@@ -43,7 +41,7 @@ func New() (*sql.DB, error) {
 // OpenPath opens the SQLite database at path and verifies the connection is
 // usable.
 func OpenPath(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite3", connectionString(path))
+	db, err := sql.Open(sqliteDriverName, connectionString(path))
 	if err != nil {
 		return nil, err
 	}
