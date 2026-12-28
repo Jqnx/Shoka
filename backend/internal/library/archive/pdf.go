@@ -35,7 +35,7 @@ func openPDF(path string) (Archive, error) {
 
 	pages := make([]Page, count)
 	for i := range pages {
-		pages[i] = Page{Index: i, Filename: fmt.Sprintf("page-%04d.png", i+1)}
+		pages[i] = Page{Index: i}
 	}
 
 	return &pdfArchive{path: path, pages: pages}, nil
@@ -75,7 +75,7 @@ func (p *pdfArchive) ReadFile(string) ([]byte, error) {
 }
 
 func (p *pdfArchive) WriteFile(context.Context, string, []byte) error {
-	return errors.New("writing metadata to PDF files is not supported")
+	return ErrWriteUnsupported
 }
 
 func (p *pdfArchive) Close() error {

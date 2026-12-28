@@ -2,12 +2,12 @@ package archive
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image/png"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/davidbyttow/govips/v2/vips"
@@ -113,9 +113,9 @@ func TestPDFArchivePagesAndExtract(t *testing.T) {
 		t.Fatalf("page count = %d, want 2", len(pages))
 	}
 
-	for i, wantName := range []string{"page-0001.png", "page-0002.png"} {
-		if pages[i].Index != i || pages[i].Filename != wantName {
-			t.Fatalf("page %d = %+v, want index %d filename %q", i, pages[i], i, wantName)
+	for i, page := range pages {
+		if page.Index != i || page.Filename != "" || page.Size != 0 {
+			t.Fatalf("page %d = %+v, want index %d with no entry metadata", i, page, i)
 		}
 	}
 
@@ -163,8 +163,8 @@ func TestPDFArchiveReadFileAndWriteFile(t *testing.T) {
 	}
 
 	err = a.WriteFile(t.Context(), "ComicInfo.xml", []byte("<ComicInfo/>"))
-	if err == nil || !strings.Contains(err.Error(), "not supported") {
-		t.Fatalf("write file error = %v, want unsupported error", err)
+	if !errors.Is(err, ErrWriteUnsupported) {
+		t.Fatalf("write file error = %v, want ErrWriteUnsupported", err)
 	}
 
 	after, err := os.ReadFile(path) //nolint:gosec // path is a test fixture in t.TempDir
@@ -190,5 +190,30 @@ func TestPDFArchiveRejectsMalformedFile(t *testing.T) {
 		_ = a.Close()
 
 		t.Fatal("open malformed PDF succeeded, want error")
+	}
+}
+
+func TestSupportsFileWrite(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	pdfPath := filepath.Join(dir, "sample.pdf")
+	writePDFFixture(t, pdfPath)
+
+	zipPath := filepath.Join(dir, "sample.cbz")
+	createZipFixture(t, zipPath, []fixtureFile{
+		{name: fixturePageName, content: fixturePageContent},
+	})
+
+	if SupportsFileWrite(pdfPath) {
+		t.Fatal("SupportsFileWrite(pdf) = true, want false")
+	}
+
+	if !SupportsFileWrite(zipPath) {
+		t.Fatal("SupportsFileWrite(cbz) = false, want true")
+	}
+
+	if SupportsFileWrite(filepath.Join(dir, "missing.pdf")) {
+		t.Fatal("SupportsFileWrite(missing) = true, want false")
 	}
 }

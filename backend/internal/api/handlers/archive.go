@@ -10,6 +10,7 @@ import (
 	"Shoka/internal/image"
 	"Shoka/internal/jobs"
 	"Shoka/internal/language"
+	"Shoka/internal/library/archive"
 	"Shoka/internal/metadata"
 	"context"
 	"database/sql"
@@ -108,6 +109,11 @@ type ArchiveResponse struct {
 	// image URL to bust the cache when it changes without giving up the
 	// long-lived immutable cache the rest of the time.
 	CoverPage int `json:"cover_page"`
+
+	// MetadataWritable reports whether the archive format supports writing
+	// metadata into the archive file. Set only on single-archive responses;
+	// omitted from list and feed responses.
+	MetadataWritable *bool `json:"metadata_writable,omitempty"`
 }
 
 // ArchiveURLResponse is one source link on an archive. Source is derived
@@ -1249,28 +1255,30 @@ func (h *ArchiveHandler) archiveResponseFor(
 // result without persisting it.
 func buildArchiveResponse(
 	processor *image.Processor,
-	archive sqlc.Archive,
+	arch sqlc.Archive,
 	meta *metadata.Result,
 	progress *sqlc.ReadingProgress,
 	isFavorited bool,
 	rating *int,
 ) ArchiveResponse {
 	lc := language.NewConverter()
+	metadataWritable := archive.SupportsFileWrite(arch.FilePath)
 
 	resp := ArchiveResponse{
-		ID:          archive.ID,
-		Title:       archive.Title,
-		Summary:     archive.Summary,
-		Language:    lc.DisplayName(archive.Language),
-		Category:    archive.Category,
-		ReleaseDate: archive.ReleaseDate,
-		PageCount:   int(archive.PageCount),
-		CreatedAt:   archive.CreatedAt,
-		UpdatedAt:   archive.UpdatedAt,
-		ThumbsReady: processor.ThumbsReady(archive.ID, int(archive.PageCount)),
-		IsFavorited: isFavorited,
-		Rating:      rating,
-		CoverPage:   int(archive.CoverPage),
+		ID:               arch.ID,
+		Title:            arch.Title,
+		Summary:          arch.Summary,
+		Language:         lc.DisplayName(arch.Language),
+		Category:         arch.Category,
+		ReleaseDate:      arch.ReleaseDate,
+		PageCount:        int(arch.PageCount),
+		CreatedAt:        arch.CreatedAt,
+		UpdatedAt:        arch.UpdatedAt,
+		ThumbsReady:      processor.ThumbsReady(arch.ID, int(arch.PageCount)),
+		IsFavorited:      isFavorited,
+		Rating:           rating,
+		CoverPage:        int(arch.CoverPage),
+		MetadataWritable: &metadataWritable,
 	}
 
 	if meta != nil {
