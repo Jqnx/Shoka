@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-var supportedExtensions = []string{".cbz", ".cbr", ".zip", ".rar", ".7z"}
+var supportedExtensions = []string{".cbz", ".cbr", ".zip", ".rar", ".7z", ".pdf"}
 
 // JobQueue is the slice of the job queue the scanner needs. Enqueue always
 // adds a job; EnqueueOnce skips the enqueue when an identical job (same
@@ -38,7 +38,7 @@ type Scanner interface {
 }
 
 // ArchiveScanner is the Scanner implementation for libraries of type
-// "doujinshi" — image archives (cbz/cbr/zip/rar/7z).
+// "doujinshi" — image archives (cbz/cbr/zip/rar/7z/pdf).
 type ArchiveScanner struct {
 	cfg     *config.Config
 	queries *sqlc.Queries

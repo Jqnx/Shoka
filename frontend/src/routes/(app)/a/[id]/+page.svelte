@@ -46,6 +46,7 @@
 	const canDelete = $derived(can(page.data.user, { archive: ['delete'] }));
 	const canSetCover = $derived(can(page.data.user, { archive: ['cover'] }));
 	const canWriteMetadata = $derived(can(page.data.user, { metadata: ['write'] }));
+	const isPdf = $derived(a.file_path.toLowerCase().endsWith('.pdf'));
 
 	let markingRead = $state(false);
 	let markingUnread = $state(false);
@@ -271,7 +272,7 @@
 									{/snippet}
 								</DropdownMenu.Item>
 							</form>
-							{#if canWriteMetadata}
+							{#if canWriteMetadata && !isPdf}
 								<form
 									method="POST"
 									action="?/saveMetadata"

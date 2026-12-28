@@ -1,5 +1,5 @@
 // Package archive exposes the image-archive formats Shoka libraries use
-// (zip/cbz, rar/cbr and 7z) behind a single Archive interface, listing an
+// (zip/cbz, rar/cbr, 7z and PDF) behind a single Archive interface, listing an
 // archive's pages and rewriting individual entries.
 package archive
 
@@ -16,6 +16,7 @@ var (
 	zipMimes      = []string{"application/zip", "application/x-zip", "application/x-zip-compressed"}
 	sevenZipMimes = []string{"application/x-7z-compressed"}
 	rarMimes      = []string{"application/vnd.rar", "application/x-rar", "application/x-rar-compressed"}
+	pdfMimes      = []string{"application/pdf", "application/x-pdf"}
 )
 
 // maxArchiveEntrySize bounds how large a single entry may decompress to when
@@ -107,6 +108,8 @@ func Open(path string) (Archive, error) {
 		return openRar(path)
 	case mimetype.EqualsAny(mtype.String(), sevenZipMimes...):
 		return openSevenZip(path)
+	case mimetype.EqualsAny(mtype.String(), pdfMimes...):
+		return openPDF(path)
 	default:
 		return nil, fmt.Errorf("unsupported format: %s", mtype.Extension())
 	}
