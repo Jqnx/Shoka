@@ -167,6 +167,12 @@ definitions:
         type: boolean
       language:
         type: string
+      metadata_writable:
+        description: |-
+          MetadataWritable reports whether the archive format supports writing
+          metadata into the archive file. Set only on single-archive responses;
+          omitted from list and feed responses.
+        type: boolean
       page_count:
         type: integer
       parodies:

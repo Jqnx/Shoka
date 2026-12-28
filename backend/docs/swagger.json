@@ -6837,6 +6837,10 @@
                 "language": {
                     "type": "string"
                 },
+                "metadata_writable": {
+                    "description": "MetadataWritable reports whether the archive format supports writing\nmetadata into the archive file. Set only on single-archive responses;\nomitted from list and feed responses.",
+                    "type": "boolean"
+                },
                 "page_count": {
                     "type": "integer"
                 },

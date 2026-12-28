@@ -13,6 +13,9 @@ export type Archive = {
 	release_date: string | null;
 	page_count: number;
 	file_path: string;
+	// True when the archive format supports writing metadata into the archive
+	// file (false for PDFs). Present only on the single-archive detail response.
+	metadata_writable?: boolean;
 	created_at: string;
 	updated_at: string;
 
