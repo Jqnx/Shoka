@@ -51,6 +51,15 @@ func TestBuildArchiveResponseMetadataWritable(t *testing.T) {
 	cbzPath := filepath.Join(dir, "sample.cbz")
 	writeCBZFixture(t, cbzPath)
 
+	loosePath := filepath.Join(dir, "loose")
+	if err := os.MkdirAll(loosePath, 0o750); err != nil {
+		t.Fatalf("create loose fixture dir: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(loosePath, "001.png"), []byte("page"), 0o600); err != nil {
+		t.Fatalf("write loose fixture image: %v", err)
+	}
+
 	processor := image.NewProcessor(t.TempDir(), slog.New(slog.DiscardHandler))
 
 	pdfResp := buildArchiveResponse(processor, sqlc.Archive{ID: "pdfarchive", FilePath: pdfPath}, nil, nil, false, nil)
@@ -69,6 +78,15 @@ func TestBuildArchiveResponseMetadataWritable(t *testing.T) {
 
 	if !*cbzResp.MetadataWritable {
 		t.Fatal("CBZ archive reported metadata not writable")
+	}
+
+	looseResp := buildArchiveResponse(processor, sqlc.Archive{ID: "loosearchive", FilePath: loosePath}, nil, nil, false, nil)
+	if looseResp.MetadataWritable == nil {
+		t.Fatal("loose folder response omitted metadata_writable")
+	}
+
+	if !*looseResp.MetadataWritable {
+		t.Fatal("loose folder reported metadata not writable")
 	}
 
 	empty, err := json.Marshal(ArchiveResponse{})

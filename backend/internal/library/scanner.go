@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +21,11 @@ import (
 )
 
 var supportedExtensions = []string{".cbz", ".cbr", ".zip", ".rar", ".7z", ".pdf"}
+
+type scannedArchive struct {
+	fingerprint archive.Fingerprint
+	isDir       bool
+}
 
 // JobQueue is the slice of the job queue the scanner needs. Enqueue always
 // adds a job; EnqueueOnce skips the enqueue when an identical job (same
@@ -38,7 +44,8 @@ type Scanner interface {
 }
 
 // ArchiveScanner is the Scanner implementation for libraries of type
-// "doujinshi" — image archives (cbz/cbr/zip/rar/7z/pdf).
+// "doujinshi" — image archives (cbz/cbr/zip/rar/7z/pdf) and loose image
+// folders.
 type ArchiveScanner struct {
 	cfg     *config.Config
 	queries *sqlc.Queries
@@ -48,7 +55,8 @@ type ArchiveScanner struct {
 }
 
 // NewArchiveScanner returns the Scanner for doujinshi libraries, which
-// reconciles the archive files on disk with the archives table.
+// reconciles archive files and loose image folders on disk with the archives
+// table.
 func NewArchiveScanner(cfg *config.Config, queries *sqlc.Queries, db *sql.DB, queue JobQueue, log *slog.Logger) *ArchiveScanner {
 	return &ArchiveScanner{
 		cfg:     cfg,
@@ -67,13 +75,24 @@ func (s *ArchiveScanner) Scan(ctx context.Context, lib sqlc.Library) error {
 
 	start := time.Now()
 
-	found := make(map[string]fs.FileInfo) // path → FileInfo
+	found := make(map[string]scannedArchive) // path → scan state
 
 	if err := s.walk(ctx, lib.Path, found); err != nil {
-		s.log.Error("walk failed", "dir", lib.Path, "error", err)
+		s.log.Warn("archive library root unreadable, skipping scan", "path", lib.Path, "error", err)
+
+		return nil
 	}
 
-	added, updated, removed, err := s.process(ctx, lib, found)
+	loose, skipped, err := s.scanLooseFolders(lib.Path)
+	if err != nil {
+		s.log.Warn("archive library root unreadable, skipping scan", "path", lib.Path, "error", err)
+
+		return nil
+	}
+
+	maps.Copy(found, loose)
+
+	added, updated, removed, err := s.process(ctx, lib, found, skipped)
 	if err != nil {
 		return err
 	}
@@ -89,11 +108,16 @@ func (s *ArchiveScanner) Scan(ctx context.Context, lib sqlc.Library) error {
 	return nil
 }
 
-// walk() recursively walks a directory and adds any files it finds to the found map.
-func (s *ArchiveScanner) walk(_ context.Context, root string, found map[string]fs.FileInfo) error {
+// walk() recursively walks a directory and adds any archive files it finds to the found map.
+func (s *ArchiveScanner) walk(_ context.Context, root string, found map[string]scannedArchive) error {
 	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
+			if path == root {
+				return fmt.Errorf("walk library root: %w", err)
+			}
+
 			s.log.Warn("could not access path", "path", path, "error", err)
+
 			return nil
 		}
 
@@ -117,16 +141,54 @@ func (s *ArchiveScanner) walk(_ context.Context, root string, found map[string]f
 			return nil
 		}
 
-		found[path] = info
+		found[path] = scannedArchive{fingerprint: archive.Fingerprint{Size: info.Size(), ModTime: info.ModTime()}}
 
 		return nil
 	})
 }
 
+// scanLooseFolders discovers immediate child directories containing supported
+// images anywhere in their subtree. Unreadable child folders are returned as
+// skipped so a transient error does not remove their existing archive rows; a
+// root read error is returned.
+func (s *ArchiveScanner) scanLooseFolders(root string) (map[string]scannedArchive, map[string]struct{}, error) {
+	found := make(map[string]scannedArchive)
+	skipped := make(map[string]struct{})
+
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+
+		path := filepath.Join(root, entry.Name())
+
+		state, ok, err := archive.InspectLooseFolder(path)
+		if err != nil {
+			s.log.Warn("could not inspect loose folder", "path", path, "error", err)
+			skipped[path] = struct{}{}
+
+			continue
+		}
+
+		if !ok {
+			continue
+		}
+
+		found[path] = scannedArchive{fingerprint: state, isDir: true}
+	}
+
+	return found, skipped, nil
+}
+
 // process() processes the found files, adding, updating or removing them.
 // The diff is scoped to lib's archives only — files belonging to other
 // libraries are never considered "missing" here.
-func (s *ArchiveScanner) process(ctx context.Context, lib sqlc.Library, found map[string]fs.FileInfo) (added, updated, removed int, err error) {
+func (s *ArchiveScanner) process(ctx context.Context, lib sqlc.Library, found map[string]scannedArchive, skipped map[string]struct{}) (added, updated, removed int, err error) {
 	existing, err := s.queries.GetArchiveFilePathsByLibrary(ctx, lib.ID)
 	if err != nil {
 		return 0, 0, 0, err
@@ -165,6 +227,10 @@ func (s *ArchiveScanner) process(ctx context.Context, lib sqlc.Library, found ma
 
 	for path, record := range inDB {
 		if _, exists := found[path]; !exists {
+			if _, skip := skipped[path]; skip {
+				continue
+			}
+
 			if err := s.removeArchive(ctx, record.ID, path); err != nil {
 				s.log.Error("failed to remove archive", "path", path, "error", err)
 				continue
@@ -178,13 +244,13 @@ func (s *ArchiveScanner) process(ctx context.Context, lib sqlc.Library, found ma
 }
 
 // hasChanged() checks if an archive has changed.
-func (s *ArchiveScanner) hasChanged(record sqlc.GetArchiveFilePathsByLibraryRow, info fs.FileInfo) bool {
-	return record.FileSize != info.Size() ||
-		!record.ModTime.Equal(info.ModTime())
+func (s *ArchiveScanner) hasChanged(record sqlc.GetArchiveFilePathsByLibraryRow, entry scannedArchive) bool {
+	return record.FileSize != entry.fingerprint.Size ||
+		!record.ModTime.Equal(entry.fingerprint.ModTime)
 }
 
 // addArchive() adds a new archive and queues up necessary jobs.
-func (s *ArchiveScanner) addArchive(ctx context.Context, lib sqlc.Library, path string, info fs.FileInfo) error {
+func (s *ArchiveScanner) addArchive(ctx context.Context, lib sqlc.Library, path string, entry scannedArchive) error {
 	var arch sqlc.Archive
 
 	a, err := archive.Open(path)
@@ -208,13 +274,18 @@ func (s *ArchiveScanner) addArchive(ctx context.Context, lib sqlc.Library, path 
 			return err
 		}
 
+		title := util.StripExtension(filepath.Base(path))
+		if entry.isDir {
+			title = filepath.Base(path)
+		}
+
 		arch, err = s.queries.CreateArchive(ctx, sqlc.CreateArchiveParams{
 			ID:        id,
 			LibraryID: lib.ID,
-			Title:     util.StripExtension(filepath.Base(path)),
+			Title:     title,
 			FilePath:  path,
-			FileSize:  info.Size(),
-			ModTime:   info.ModTime(),
+			FileSize:  entry.fingerprint.Size,
+			ModTime:   entry.fingerprint.ModTime,
 			PageCount: int64(len(pages)),
 		})
 		if err == nil {
@@ -262,11 +333,24 @@ func (s *ArchiveScanner) addArchive(ctx context.Context, lib sqlc.Library, path 
 }
 
 // updateArchive() updates an existing archive and queues up necessary jobs.
-func (s *ArchiveScanner) updateArchive(ctx context.Context, path, id string, info fs.FileInfo) error {
+func (s *ArchiveScanner) updateArchive(ctx context.Context, path, id string, entry scannedArchive) error {
+	a, err := archive.Open(path)
+	if err != nil {
+		return fmt.Errorf("open archive: %w", err)
+	}
+
+	pages, err := a.Pages()
+	_ = a.Close()
+
+	if err != nil {
+		return fmt.Errorf("list pages: %w", err)
+	}
+
 	if err := s.queries.UpdateArchiveMeta(ctx, sqlc.UpdateArchiveMetaParams{
-		ID:       id,
-		FileSize: info.Size(),
-		ModTime:  info.ModTime(),
+		ID:        id,
+		FileSize:  entry.fingerprint.Size,
+		ModTime:   entry.fingerprint.ModTime,
+		PageCount: int64(len(pages)),
 	}); err != nil {
 		return err
 	}

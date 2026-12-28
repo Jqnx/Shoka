@@ -4,6 +4,7 @@ import (
 	"Shoka/internal/language"
 	"Shoka/internal/metadata"
 	"context"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -81,14 +82,20 @@ func (s *FilenameSource) Name() string { return "filename" }
 // Priority returns 3: heuristics rank below an explicit ComicInfo.xml.
 func (s *FilenameSource) Priority() int { return 3 }
 
-// IsLocal reports true: the source only inspects the input filename.
+// IsLocal reports true: the source only inspects local path metadata.
 func (s *FilenameSource) IsLocal() bool { return true }
 
 // Fetch parses the input filename into metadata, stripping magazine, event and
 // resolution noise before splitting the remainder into title, artist, circle
 // and parodies. It always returns a non-nil result and never fails.
 func (s *FilenameSource) Fetch(_ context.Context, input metadata.Input) (*metadata.Result, error) {
-	base := strings.TrimSuffix(filepath.Base(input.FilePath), filepath.Ext(input.FilePath))
+	base := filepath.Base(input.FilePath)
+	if ext := filepath.Ext(base); ext != "" {
+		if info, err := os.Stat(input.FilePath); err != nil || !info.IsDir() {
+			base = strings.TrimSuffix(base, ext)
+		}
+	}
+
 	result := &metadata.Result{}
 
 	base = numericBracketPattern.ReplaceAllString(base, "")

@@ -1,7 +1,7 @@
 // Package archive exposes the page sources Shoka libraries use
-// (zip/cbz, rar/cbr, 7z and PDF) behind a single Archive interface, listing
-// pages, extracting page data, and reading or rewriting embedded files where
-// the format supports them.
+// (zip/cbz, rar/cbr, 7z, PDF and loose image directories) behind a single
+// Archive interface, listing pages, extracting page data, and reading or
+// rewriting sidecar files where the format supports them.
 package archive
 
 import (
@@ -9,6 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
+	"time"
 
 	"github.com/gabriel-vasile/mimetype"
 )
@@ -48,14 +51,19 @@ var archiveFormats = []archiveFormat{
 	},
 }
 
-func archiveFormatForMime(mimeType string) (archiveFormat, bool) {
+func detectArchiveFormat(path string) (archiveFormat, error) {
+	mtype, err := mimetype.DetectFile(path)
+	if err != nil {
+		return archiveFormat{}, err
+	}
+
 	for _, format := range archiveFormats {
-		if mimetype.EqualsAny(mimeType, format.mimes...) {
-			return format, true
+		if mimetype.EqualsAny(mtype.String(), format.mimes...) {
+			return format, nil
 		}
 	}
 
-	return archiveFormat{}, false
+	return archiveFormat{}, fmt.Errorf("unsupported format: %s", mtype.Extension())
 }
 
 // maxArchiveEntrySize bounds how large a single entry may decompress to when
@@ -121,11 +129,17 @@ type Page struct {
 	Size     int64
 }
 
+// Fingerprint is an archive source's on-disk scan state.
+type Fingerprint struct {
+	Size    int64
+	ModTime time.Time
+}
+
 // Archive is the common interface over the supported page sources. It lists
-// and extracts pages, reads and rewrites embedded files where the format
-// supports them, and releases resources through Close. ReadFile returns nil
-// when a file is absent; WriteFile returns ErrWriteUnsupported for formats
-// without writable embedded files.
+// and extracts pages, reads and rewrites embedded files or root sidecars where
+// the format supports them, and releases resources through Close. ReadFile
+// returns nil when a file is absent; WriteFile returns ErrWriteUnsupported for
+// formats without writable metadata files.
 type Archive interface {
 	Pages() ([]Page, error)
 	Extract(page Page) (io.ReadCloser, error)
@@ -134,31 +148,80 @@ type Archive interface {
 	Close() error
 }
 
-// Open detects the archive format of path and returns the matching
-// Archive implementation, or an error if the format is unsupported.
+// Open detects path as a supported archive format or loose image directory and
+// returns the matching Archive implementation, or an error if unsupported.
 func Open(path string) (Archive, error) {
-	mtype, err := mimetype.DetectFile(path)
+	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
 	}
 
-	format, ok := archiveFormatForMime(mtype.String())
-	if !ok {
-		return nil, fmt.Errorf("unsupported format: %s", mtype.Extension())
+	if info.IsDir() {
+		return openLooseFolder(path)
+	}
+
+	format, err := detectArchiveFormat(path)
+	if err != nil {
+		return nil, err
 	}
 
 	return format.open(path)
 }
 
-// SupportsFileWrite reports whether path's archive format can write embedded
-// metadata files through Archive.WriteFile.
+// SupportsFileWrite reports whether path's archive format or loose image
+// directory can write metadata files through Archive.WriteFile.
 func SupportsFileWrite(path string) bool {
-	mtype, err := mimetype.DetectFile(path)
+	info, err := os.Stat(path)
 	if err != nil {
 		return false
 	}
 
-	format, ok := archiveFormatForMime(mtype.String())
+	if info.IsDir() {
+		return true
+	}
 
-	return ok && format.supportsWrites
+	format, err := detectArchiveFormat(path)
+	if err != nil {
+		return false
+	}
+
+	return format.supportsWrites
+}
+
+// SourceFingerprint returns the scan fingerprint for an archive file or loose
+// image directory. ok is false when a loose folder has no page images.
+func SourceFingerprint(path string) (Fingerprint, bool, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return Fingerprint{}, false, err
+	}
+
+	if !info.IsDir() {
+		return Fingerprint{Size: info.Size(), ModTime: info.ModTime()}, true, nil
+	}
+
+	return InspectLooseFolder(path)
+}
+
+// Delete removes an archive file or a loose folder's recognized pages and
+// metadata sidecars, removing directories that become empty.
+func Delete(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if info.IsDir() {
+		return deleteLooseFolderFiles(path)
+	}
+
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("delete archive file: %w", err)
+	}
+
+	return nil
 }

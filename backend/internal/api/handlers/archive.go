@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -907,7 +906,7 @@ func (h *ArchiveHandler) DeleteArchive(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	deleteFile := r.URL.Query().Get("delete_file") == queryTrue
 
-	archive, err := h.queries.GetArchiveByID(r.Context(), id)
+	arch, err := h.queries.GetArchiveByID(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			response.NotFound(w, "archive not found")
@@ -932,12 +931,12 @@ func (h *ArchiveHandler) DeleteArchive(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if deleteFile {
-		if err := os.Remove(archive.FilePath); err != nil && !os.IsNotExist(err) {
-			h.logger.Warn("delete archive file failed", "id", id, "path", archive.FilePath, "error", err)
+		if err := archive.Delete(arch.FilePath); err != nil {
+			h.logger.Warn("delete archive source failed", "id", id, "path", arch.FilePath, "error", err)
 		}
 	}
 
-	message := fmt.Sprintf("Deleted archive %q", archive.Title)
+	message := fmt.Sprintf("Deleted archive %q", arch.Title)
 	if deleteFile {
 		message += " and its file"
 	}
