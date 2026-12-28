@@ -345,7 +345,7 @@
 			{:else}
 				{#if libraryView.view === 'list' && !selectionMode}
 					<div
-						class="mb-1 grid grid-cols-[48px_minmax(0,1fr)_72px] items-center gap-x-3 border border-transparent border-b-border px-2 pb-1.5 text-xs font-medium text-muted-foreground md:grid-cols-[48px_minmax(0,1.5fr)_minmax(0,1.1fr)_72px_80px] lg:grid-cols-[48px_minmax(0,1.8fr)_minmax(0,1.2fr)_minmax(0,1fr)_72px_80px_56px]"
+						class="mb-1 grid grid-cols-[48px_minmax(0,1fr)_72px] items-center gap-x-3 border border-transparent px-2 pb-1.5 text-xs font-medium text-muted-foreground md:grid-cols-[48px_minmax(0,1.5fr)_minmax(0,1.1fr)_72px_80px] lg:grid-cols-[48px_minmax(0,1.8fr)_minmax(0,1.2fr)_minmax(0,1fr)_72px_80px_56px]"
 					>
 						<span></span>
 						{@render sortHeader('Title', 'title_desc', 'title_asc')}
