@@ -225,12 +225,13 @@ func (p *Processor) MarkThumbsReady(archiveID string, pageCount int) error {
 // has to be one read per archive, not one stat per page.
 //
 // The marker holds the number of pages the job thumbnailed, which counts the
-// archive file and not necessarily archive.page_count - a metadata source can
-// write its own count over the stored one (see metadata.ApplyMetadata) and a
-// rescan never revises it. Asking whether the marker covers *at least* this
-// archive's page count is what keeps both sides honest: a stored count below the
-// thumbnailed one is ready, because every page it names has a thumbnail, and one
-// above it stays unready until the pages it names do.
+// archive contents and not necessarily archive.page_count - a metadata source
+// can write its own count over the stored one (see metadata.ApplyMetadata) and
+// rescans revise it when archive contents change. Asking whether the marker
+// covers *at least* this archive's page count is what keeps both sides honest:
+// a stored count below the thumbnailed one is ready, because every page it
+// names has a thumbnail, and one above it stays unready until the pages it
+// names do.
 func (p *Processor) ThumbsReady(archiveID string, pageCount int) bool {
 	// Nothing to thumbnail; no job will ever run to leave a marker.
 	if pageCount <= 0 {

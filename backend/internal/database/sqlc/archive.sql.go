@@ -741,18 +741,25 @@ update archive
 set
     file_size = ?,
     mod_time = ?,
+    page_count = ?,
     updated_at = datetime('now')
 where id = ?
 `
 
 type UpdateArchiveMetaParams struct {
-	FileSize int64     `json:"file_size"`
-	ModTime  time.Time `json:"mod_time"`
-	ID       string    `json:"id"`
+	FileSize  int64     `json:"file_size"`
+	ModTime   time.Time `json:"mod_time"`
+	PageCount int64     `json:"page_count"`
+	ID        string    `json:"id"`
 }
 
 func (q *Queries) UpdateArchiveMeta(ctx context.Context, arg UpdateArchiveMetaParams) error {
-	_, err := q.db.ExecContext(ctx, updateArchiveMeta, arg.FileSize, arg.ModTime, arg.ID)
+	_, err := q.db.ExecContext(ctx, updateArchiveMeta,
+		arg.FileSize,
+		arg.ModTime,
+		arg.PageCount,
+		arg.ID,
+	)
 	return err
 }
 

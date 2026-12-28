@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -201,22 +200,36 @@ func (h *MetadataHandler) SaveMetadataToFile(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if info, err := os.Stat(arch.FilePath); err != nil {
-		h.logger.Warn("stat archive after metadata save failed", "id", id, "path", arch.FilePath, "error", err)
-	} else {
-		updateCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
-		defer cancel()
-
-		if err := h.queries.UpdateArchiveMeta(updateCtx, sqlc.UpdateArchiveMetaParams{
-			ID:       id,
-			FileSize: info.Size(),
-			ModTime:  info.ModTime(),
-		}); err != nil {
-			h.logger.Error("update archive metadata failed", "id", id, "error", err)
-		}
-	}
+	h.updateArchiveMetaAfterSave(r.Context(), id, arch)
 
 	response.NoContent(w)
+}
+
+func (h *MetadataHandler) updateArchiveMetaAfterSave(ctx context.Context, id string, arch sqlc.Archive) {
+	fingerprint, ok, err := archive.SourceFingerprint(arch.FilePath)
+	if err != nil {
+		h.logger.Warn("inspect archive after metadata save failed", "id", id, "path", arch.FilePath, "error", err)
+
+		return
+	}
+
+	if !ok {
+		h.logger.Warn("loose folder has no image pages after metadata save", "id", id, "path", arch.FilePath)
+
+		return
+	}
+
+	updateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+
+	if err := h.queries.UpdateArchiveMeta(updateCtx, sqlc.UpdateArchiveMetaParams{
+		ID:        id,
+		FileSize:  fingerprint.Size,
+		ModTime:   fingerprint.ModTime,
+		PageCount: arch.PageCount,
+	}); err != nil {
+		h.logger.Error("update archive metadata failed", "id", id, "error", err)
+	}
 }
 
 // DownloadComicInfo godoc

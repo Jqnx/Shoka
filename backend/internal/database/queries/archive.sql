@@ -107,6 +107,7 @@ update archive
 set
     file_size = ?,
     mod_time = ?,
+    page_count = ?,
     updated_at = datetime('now')
 where id = ?;
 
