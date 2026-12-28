@@ -2,6 +2,7 @@
 // created once with `new Audio()` and never inserted into the DOM, so
 // playback survives client-side navigation; the UI only mirrors its state.
 import { browser } from '$app/environment';
+import { invalidateAll } from '$app/navigation';
 import { audioTrackSrc } from '$lib/audio';
 import { audioCoverSrc, type Audio, type AudioTrack } from '$lib/types';
 
@@ -67,9 +68,6 @@ class PlayerStore {
 	// source loads or the player stops, so resuming one work does not write to
 	// the API on every track or pause.
 	#markedStartedFor: string | null = null;
-	// Tracks started in the current source. Completion requires the whole
-	// queue, so starting at the last track does not count as finishing.
-	#heardTracks = new Set<number>();
 
 	#onPageHide = () => {
 		this.#savePosition(true);
@@ -104,7 +102,6 @@ class PlayerStore {
 
 		if (!continuing) {
 			this.#markedStartedFor = null;
-			this.#heardTracks = new Set();
 		}
 
 		this.source = source;
@@ -392,17 +389,22 @@ class PlayerStore {
 			});
 	}
 
-	// The queue ran out, so this is a finished listen rather than a partial
-	// one. The endpoint also bumps played_at to the completion time.
+	// The queue ran out, so this is a finished listen. The endpoint also bumps
+	// played_at to the completion time.
 	#trackFinished(): void {
 		const source = this.source;
 		if (!browser || !source) return;
 
 		void fetch(`/api/audio/${encodeURIComponent(source.audioId)}/played`, {
 			method: 'PUT'
-		}).catch(() => {
-			// Best-effort; the work stays unfinished in the UI until a retry.
-		});
+		})
+			.then((response) => {
+				if (!response.ok) throw new Error(`mark audio played failed: ${response.status}`);
+				return invalidateAll();
+			})
+			.catch(() => {
+				// Best-effort; the work stays unfinished in the UI until a retry.
+			});
 	}
 
 	#load(trackIndex: number, resume: boolean): void {
@@ -413,7 +415,6 @@ class PlayerStore {
 		const track = source.tracks.find((candidate) => candidate.index === trackIndex);
 		if (!track) return;
 
-		this.#heardTracks.add(track.index);
 		this.trackIndex = trackIndex;
 		this.currentTime = 0;
 		this.error = null;
@@ -492,10 +493,7 @@ class PlayerStore {
 			return;
 		}
 
-		const source = this.source;
-		if (source && this.#heardTracks.size === source.tracks.length) {
-			this.#trackFinished();
-		}
+		this.#trackFinished();
 
 		this.pause();
 		const el = this.#el;
