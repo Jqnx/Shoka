@@ -6,6 +6,8 @@ import { getRequestEvent } from '$app/server';
 import { db } from '$lib/server/db';
 import { user as userTable } from '$lib/server/db/auth.schema';
 import { admin, username } from 'better-auth/plugins';
+import { twoFactor } from 'better-auth/plugins/two-factor';
+import { passkey } from '@better-auth/passkey';
 import { ac, ADMIN_ROLE, DEFAULT_ROLE, roles } from '$lib/auth/permissions';
 import { APIError } from 'better-auth';
 import { createAuthMiddleware } from 'better-auth/api';
@@ -20,7 +22,8 @@ async function activityUserForSession(userId: string) {
 				name: userTable.name,
 				username: userTable.username,
 				email: userTable.email,
-				role: userTable.role
+				role: userTable.role,
+				twoFactorEnabled: userTable.twoFactorEnabled
 			})
 			.from(userTable)
 			.where(eq(userTable.id, userId))
@@ -58,18 +61,18 @@ export const auth = betterAuth({
 			create: {
 				after: async (session, ctx) => {
 					const path = ctx?.path;
-					if (
-						path !== '/sign-in/username' &&
-						path !== '/sign-in/email' &&
-						path !== '/sign-up/email'
-					) {
-						return;
-					}
+					const isSignInPath = path === '/sign-in/username' || path === '/sign-in/email';
+					const isSignUpPath = path === '/sign-up/email';
+					const isCompletedChallenge =
+						path === '/two-factor/verify-totp' ||
+						path === '/two-factor/verify-backup-code' ||
+						path === '/passkey/verify-authentication';
+					if (!isSignInPath && !isSignUpPath && !isCompletedChallenge) return;
 
 					const row = await activityUserForSession(session.userId);
 					if (!row) return;
 
-					if (path === '/sign-up/email') {
+					if (isSignUpPath) {
 						const actor = activityActor(row);
 						await recordActivity({
 							type: 'auth.account_registered',
@@ -80,6 +83,13 @@ export const auth = betterAuth({
 									: `Registered account ${actor.actorName}`,
 							...actor
 						});
+						return;
+					}
+
+					if (
+						(isSignInPath && row.twoFactorEnabled) ||
+						(path === '/two-factor/verify-totp' && ctx?.context?.session)
+					) {
 						return;
 					}
 
@@ -132,6 +142,12 @@ export const auth = betterAuth({
 	plugins: [
 		username(),
 		admin({ ac, roles, defaultRole: DEFAULT_ROLE, adminRoles: [ADMIN_ROLE] }),
+		twoFactor({ issuer: 'Shoka' }),
+		passkey({
+			rpName: 'Shoka',
+			origin: env.ORIGIN,
+			authenticatorSelection: { residentKey: 'required' }
+		}),
 		sveltekitCookies(getRequestEvent) // make sure this is the last plugin in the array
 	]
 });

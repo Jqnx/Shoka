@@ -25,6 +25,7 @@
 	import ThemePreviewCard from '$lib/components/theme/ThemePreviewCard.svelte';
 	import ThemeEditorDialog from '$lib/components/theme/ThemeEditorDialog.svelte';
 	import AvatarCard from '$lib/components/settings/AvatarCard.svelte';
+	import SecuritySettings from '$lib/components/settings/SecuritySettings.svelte';
 	import { theme as themeController } from '$lib/themes/theme.svelte';
 	import { DEFAULT_THEME_ID } from '$lib/themes/presets';
 	import type { Theme } from '$lib/themes/types';
@@ -32,11 +33,13 @@
 
 	let { data, form } = $props();
 
-	type SettingsTab = 'account' | 'appearance' | 'api-keys';
+	type SettingsTab = 'account' | 'appearance' | 'api-keys' | 'security';
 
 	function tabFromUrl(): SettingsTab {
 		const value = page.url.searchParams.get('tab');
-		return value === 'appearance' || value === 'api-keys' ? value : 'account';
+		return value === 'appearance' || value === 'api-keys' || value === 'security'
+			? value
+			: 'account';
 	}
 
 	// replaceState updates page.state, not page.url, so a tab clicked in this
@@ -45,7 +48,10 @@
 	function currentTab(): SettingsTab {
 		const stored = page.state?.tab;
 
-		return stored === 'account' || stored === 'appearance' || stored === 'api-keys'
+		return stored === 'account' ||
+			stored === 'appearance' ||
+			stored === 'api-keys' ||
+			stored === 'security'
 			? stored
 			: tabFromUrl();
 	}
@@ -90,7 +96,8 @@
 	}
 
 	function setTab(next: string) {
-		const value: SettingsTab = next === 'appearance' || next === 'api-keys' ? next : 'account';
+		const value: SettingsTab =
+			next === 'appearance' || next === 'api-keys' || next === 'security' ? next : 'account';
 		tab = value;
 		writeTabToUrl(value);
 	}
@@ -357,6 +364,7 @@
 				<Tabs.Trigger value="account">Account</Tabs.Trigger>
 				<Tabs.Trigger value="appearance">Appearance</Tabs.Trigger>
 				<Tabs.Trigger value="api-keys">API keys</Tabs.Trigger>
+				<Tabs.Trigger value="security">Security</Tabs.Trigger>
 			</Tabs.List>
 
 			<Tabs.Content value="account">
@@ -875,6 +883,13 @@
 						</form>
 					</AlertDialog.Content>
 				</AlertDialog.Root>
+			</Tabs.Content>
+
+			<Tabs.Content value="security" class="settings-js-only">
+				<SecuritySettings
+					twoFactorEnabled={data.user.twoFactorEnabled === true}
+					passkeys={data.passkeys}
+				/>
 			</Tabs.Content>
 		</Tabs.Root>
 	</div>

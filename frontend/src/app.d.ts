@@ -8,6 +8,7 @@ type AppUser = User & {
 	displayUsername?: string | null;
 	role?: string | null;
 	banned?: boolean | null;
+	twoFactorEnabled?: boolean | null;
 };
 
 // See https://svelte.dev/docs/kit/types#app.d.ts
@@ -23,7 +24,7 @@ declare global {
 		// interface Error {}
 		// interface PageData {}
 		interface PageState {
-			tab?: 'archives' | 'audio' | 'account' | 'appearance' | 'api-keys';
+			tab?: 'archives' | 'audio' | 'account' | 'appearance' | 'api-keys' | 'security';
 		}
 		// interface Platform {}
 	}

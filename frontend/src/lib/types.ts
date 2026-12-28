@@ -633,3 +633,9 @@ export type ApiKey = {
 export type ApiKeyListResponse = { keys: ApiKey[] };
 
 export type CreatedApiKey = ApiKey & { key: string };
+
+export type PasskeySummary = {
+	id: string;
+	name: string | null;
+	created_at: string | null;
+};
