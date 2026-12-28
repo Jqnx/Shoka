@@ -155,9 +155,9 @@
 	</div>
 {/snippet}
 
-<div class="mx-auto max-w-screen-2xl px-4 py-8 sm:px-6">
+<div class="mx-auto max-w-screen-2xl px-4 pt-4 pb-8 sm:px-6">
 	{#if !archivesEmpty && !audioEmpty}
-		<Tabs.Root bind:value={tab} onValueChange={setTab} class="gap-8">
+		<Tabs.Root bind:value={tab} onValueChange={setTab} class="gap-4">
 			<Tabs.List class="self-center">
 				<Tabs.Trigger value="archives">Archives</Tabs.Trigger>
 				<Tabs.Trigger value="audio">Voice Works</Tabs.Trigger>
