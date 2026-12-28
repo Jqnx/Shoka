@@ -440,14 +440,14 @@
 				{/each}
 			</div>
 
-			<div class="mt-3 flex flex-wrap gap-2">
+			<div class="mt-3 flex flex-wrap items-center gap-2">
 				{#if a.category}
-					<Badge variant="secondary">{a.category}</Badge>
+					<Badge variant="secondary" class="h-6">{a.category}</Badge>
 				{/if}
 				{#if a.language}
-					<Badge variant="outline">{a.language}</Badge>
+					<Badge variant="outline" class="h-6">{a.language}</Badge>
 				{/if}
-				<Badge variant="outline" class="gap-1">
+				<Badge variant="outline" class="h-6 gap-1">
 					<FileText class="size-3" />
 					{a.page_count} pages
 				</Badge>

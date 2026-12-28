@@ -1,7 +1,9 @@
 <script lang="ts">
 	import * as Tooltip from '$lib/components/ui/tooltip/index.js';
+	import { Button } from '$lib/components/ui/button/index.js';
 	import { sourceInfo } from '$lib/metadata-sources';
 	import type { ArchiveSourceLink } from '$lib/types';
+	import { ExternalLink } from '@lucide/svelte';
 
 	let { links }: { links: ArchiveSourceLink[] | null } = $props();
 </script>
@@ -16,22 +18,17 @@
 				<Tooltip.Trigger>
 					{#snippet child({ props })}
 						<!-- eslint-disable svelte/no-navigation-without-resolve -- link.url is an external gallery URL, not an app route -->
-						<a
+						<Button
 							{...props}
 							href={link.url}
 							target="_blank"
 							rel="noopener noreferrer"
+							variant="outline"
+							size="icon-xs"
 							aria-label={info.label}
-							class="flex size-7 items-center justify-center overflow-hidden rounded-md text-white/90 transition-opacity hover:opacity-80 {info.image
-								? ''
-								: info.color}"
 						>
-							{#if info.image}
-								<img src={info.image} alt={info.label} class="size-full object-cover" />
-							{:else}
-								<info.icon class="size-4" />
-							{/if}
-						</a>
+							<ExternalLink />
+						</Button>
 						<!-- eslint-enable svelte/no-navigation-without-resolve -->
 					{/snippet}
 				</Tooltip.Trigger>
