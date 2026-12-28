@@ -10,7 +10,7 @@ import { profileSchema } from '$lib/schemas/profile';
 import { changePasswordSchema } from '$lib/schemas/change-password';
 import { createApiKeySchema, revokeApiKeySchema } from '$lib/schemas/api-key';
 import { errorMessage } from '$lib/server/api';
-import type { ApiKeyListResponse, CreatedApiKey } from '$lib/types';
+import type { ApiKeyListResponse, CreatedApiKey, PasskeySummary } from '$lib/types';
 import { db } from '$lib/server/db';
 import { userPreferences, userTheme } from '$lib/server/db/schema';
 import { deleteThemeSchema, saveThemeSchema, selectThemeSchema } from '$lib/schemas/theme';
@@ -40,7 +40,7 @@ const MAX_CUSTOM_THEMES = 20;
 // The (app) layout's own load already redirects to /login when there's no
 // session, and layout loads always run before this one - so locals.user is
 // guaranteed to be set by the time we get here.
-export const load: PageServerLoad = async ({ fetch, locals }) => {
+export const load: PageServerLoad = async ({ fetch, locals, request }) => {
 	const user = locals.user!;
 
 	const keysRes = await fetch('/api/api-keys');
@@ -48,9 +48,17 @@ export const load: PageServerLoad = async ({ fetch, locals }) => {
 		error(keysRes.status, 'Failed to load API keys.');
 	}
 	const { keys } = (await keysRes.json()) as ApiKeyListResponse;
+	const passkeys: PasskeySummary[] = (
+		await auth.api.listPasskeys({ headers: request.headers })
+	).map((passkey) => ({
+		id: passkey.id,
+		name: passkey.name ?? null,
+		created_at: passkey.createdAt ? new Date(passkey.createdAt).toISOString() : null
+	}));
 
 	return {
 		apiKeys: keys,
+		passkeys,
 		profileForm: await superValidate(
 			{ name: user.name, username: user.username ?? '' },
 			zod4(profileSchema),
@@ -403,5 +411,32 @@ export const actions: Actions = {
 		}
 
 		return { action: 'revokeApiKey' as const, revokedId: parsed.data.id };
+	},
+
+	deletePasskey: async ({ request }) => {
+		const id = (await request.formData()).get('id');
+		if (typeof id !== 'string' || !id.trim()) {
+			return fail(400, {
+				action: 'deletePasskey' as const,
+				error: 'Invalid passkey id.'
+			});
+		}
+
+		try {
+			await auth.api.deletePasskey({
+				headers: request.headers,
+				body: { id }
+			});
+		} catch (e) {
+			if (e instanceof APIError) {
+				return fail(400, {
+					action: 'deletePasskey' as const,
+					error: e.body?.message ?? 'Failed to remove passkey.'
+				});
+			}
+			throw e;
+		}
+
+		return { action: 'deletePasskey' as const, deletedId: id };
 	}
 };

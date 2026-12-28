@@ -27,8 +27,9 @@ export const actions: Actions = {
 			return fail(400, { form });
 		}
 
+		let result: unknown;
 		try {
-			await auth.api.signInUsername({
+			result = await auth.api.signInUsername({
 				body: {
 					username: data.username,
 					password: data.password,
@@ -51,6 +52,14 @@ export const actions: Actions = {
 			return { form };
 		}
 
+		if (
+			result &&
+			typeof result === 'object' &&
+			'twoFactorRedirect' in result &&
+			result.twoFactorRedirect
+		) {
+			redirect(302, '/2fa');
+		}
 		redirect(302, '/');
 	}
 };
