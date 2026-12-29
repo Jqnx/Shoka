@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { ReaderSettings } from '$lib/types';
+	import type { WorkKind } from '$lib/workKind';
 	import { onDestroy, onMount } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { browser } from '$app/environment';
@@ -13,6 +14,8 @@
 
 	let {
 		archiveId,
+		apiBase,
+		pageHrefPrefix,
 		title,
 		pageCount,
 		backHref,
@@ -23,6 +26,8 @@
 		canSetCover
 	}: {
 		archiveId: string;
+		apiBase: string;
+		pageHrefPrefix: WorkKind['detailPath'];
 		title: string;
 		pageCount: number;
 		backHref: string;
@@ -67,7 +72,7 @@
 		else favoritePageSet.add(index);
 
 		try {
-			const res = await fetch(`/api/archives/${archiveId}/pages/${index}/favorite`, {
+			const res = await fetch(`${apiBase}/pages/${index}/favorite`, {
 				method: wasFavorited ? 'DELETE' : 'PUT'
 			});
 			if (!res.ok) revertFavoritePage(index, wasFavorited);
@@ -129,7 +134,7 @@
 		settingCover = true;
 		coverError = null;
 		try {
-			const res = await fetch(`/api/archives/${archiveId}/cover`, {
+			const res = await fetch(`${apiBase}/cover`, {
 				method: 'PUT',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ page })
@@ -222,7 +227,7 @@
 		if (!browser || markedReadFor === id) return;
 		markedReadFor = id;
 
-		void fetch(`/api/archives/${id}/started`, { method: 'PUT' }).catch(() => {
+		void fetch(`${apiBase}/started`, { method: 'PUT' }).catch(() => {
 			// Best-effort; opening the reader must never depend on the log.
 		});
 	});
@@ -237,7 +242,7 @@
 	function flushProgress(page: number, keepalive = false) {
 		if (page === lastSavedPage) return;
 		lastSavedPage = page;
-		fetch(`/api/archives/${archiveId}/progress`, {
+		fetch(`${apiBase}/progress`, {
 			method: 'PUT',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ page }),
@@ -358,7 +363,7 @@
 	// skip: the URL already reflects the correct initial page either way.
 	$effect(() => {
 		try {
-			replaceState(resolve(`/a/${archiveId}/${currentPage + 1}`), {});
+			replaceState(resolve(`${pageHrefPrefix}/${archiveId}/${currentPage + 1}`), {});
 		} catch {
 			// see comment above
 		}
@@ -399,6 +404,7 @@
 	{#if settings.view_mode === 'scroll'}
 		<ScrollView
 			{archiveId}
+			{apiBase}
 			{pageCount}
 			{settings}
 			initialPage={currentPage}
@@ -414,6 +420,7 @@
 	{:else}
 		<PagedView
 			{archiveId}
+			{apiBase}
 			{pageCount}
 			{currentPage}
 			{settings}

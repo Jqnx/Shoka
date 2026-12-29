@@ -56,6 +56,51 @@ func (q *Queries) AddArchivesToReadingList(ctx context.Context, arg AddArchivesT
 	return err
 }
 
+const addImagesetToReadingList = `-- name: AddImagesetToReadingList :exec
+insert into reading_list_imageset (list_id, imageset_id, added_at)
+values (?1, ?2, datetime('now'))
+on conflict (list_id, imageset_id) do nothing
+`
+
+type AddImagesetToReadingListParams struct {
+	ListID     string `json:"list_id"`
+	ImagesetID string `json:"imageset_id"`
+}
+
+func (q *Queries) AddImagesetToReadingList(ctx context.Context, arg AddImagesetToReadingListParams) error {
+	_, err := q.db.ExecContext(ctx, addImagesetToReadingList, arg.ListID, arg.ImagesetID)
+	return err
+}
+
+const addImagesetsToReadingList = `-- name: AddImagesetsToReadingList :exec
+insert into reading_list_imageset (list_id, imageset_id, added_at)
+select ?1, id, datetime('now')
+from imageset
+where id in (/*SLICE:ids*/?)
+on conflict (list_id, imageset_id) do nothing
+`
+
+type AddImagesetsToReadingListParams struct {
+	ListID string   `json:"list_id"`
+	Ids    []string `json:"ids"`
+}
+
+func (q *Queries) AddImagesetsToReadingList(ctx context.Context, arg AddImagesetsToReadingListParams) error {
+	query := addImagesetsToReadingList
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.ListID)
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
+	return err
+}
+
 const countReadingListArchives = `-- name: CountReadingListArchives :one
 select count(*)
 from reading_list_archive as rla
@@ -74,6 +119,29 @@ type CountReadingListArchivesParams struct {
 
 func (q *Queries) CountReadingListArchives(ctx context.Context, arg CountReadingListArchivesParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countReadingListArchives, arg.Uid, arg.ListID, arg.AllLibraries)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countReadingListImagesets = `-- name: CountReadingListImagesets :one
+select count(*)
+from reading_list_imageset as rli
+join reading_list as rl on rl.id = rli.list_id and rl.user_id = ?1
+join imageset on imageset.id = rli.imageset_id
+where rli.list_id = ?2
+  and (?3 = 1
+       or imageset.library_id in (select la.library_id from library_access as la where la.user_id = ?1))
+`
+
+type CountReadingListImagesetsParams struct {
+	Uid          string      `json:"uid"`
+	ListID       string      `json:"list_id"`
+	AllLibraries interface{} `json:"all_libraries"`
+}
+
+func (q *Queries) CountReadingListImagesets(ctx context.Context, arg CountReadingListImagesetsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countReadingListImagesets, arg.Uid, arg.ListID, arg.AllLibraries)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -229,7 +297,14 @@ select rl.id, rl.name, rl.created_at, rl.updated_at,
         where rla.list_id = rl.id
           and (?1 = 1
                or a.library_id in (select la.library_id from library_access as la where la.user_id = ?2))
-       ) as archive_count
+       ) as archive_count,
+       (select count(*)
+        from reading_list_imageset as rli
+        join imageset as iset on iset.id = rli.imageset_id
+        where rli.list_id = rl.id
+          and (?1 = 1
+               or iset.library_id in (select la.library_id from library_access as la where la.user_id = ?2))
+       ) as imageset_count
 from reading_list as rl
 where rl.user_id = ?2
   and rl.id = ?3
@@ -242,11 +317,12 @@ type GetReadingListForUserParams struct {
 }
 
 type GetReadingListForUserRow struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
-	ArchiveCount int64     `json:"archive_count"`
+	ID            string    `json:"id"`
+	Name          string    `json:"name"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+	ArchiveCount  int64     `json:"archive_count"`
+	ImagesetCount int64     `json:"imageset_count"`
 }
 
 func (q *Queries) GetReadingListForUser(ctx context.Context, arg GetReadingListForUserParams) (GetReadingListForUserRow, error) {
@@ -258,8 +334,112 @@ func (q *Queries) GetReadingListForUser(ctx context.Context, arg GetReadingListF
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArchiveCount,
+		&i.ImagesetCount,
 	)
 	return i, err
+}
+
+const getReadingListImagesets = `-- name: GetReadingListImagesets :many
+select imageset.id, imageset.library_id, imageset.title, imageset.summary, imageset.language, imageset.category, imageset.release_date, imageset.page_count, imageset.file_path, imageset.file_size, imageset.mod_time, imageset.cover_page, imageset.artists, imageset.tags, imageset.parodies, imageset.circles, imageset.characters, imageset.urls, imageset.created_at, imageset.updated_at, imageset_progress.page, imageset_progress.last_read, imageset_progress.completed
+from reading_list_imageset as rli
+join reading_list as rl on rl.id = rli.list_id and rl.user_id = ?1
+join imageset on imageset.id = rli.imageset_id
+left join imageset_progress
+    on imageset_progress.imageset_id = imageset.id
+    and imageset_progress.user_id = ?1
+where rli.list_id = ?2
+  and (?3 = 1
+       or imageset.library_id in (select la.library_id from library_access as la where la.user_id = ?1))
+order by datetime(rli.added_at) desc, imageset.id asc
+limit ?5
+offset ?4
+`
+
+type GetReadingListImagesetsParams struct {
+	Uid          string      `json:"uid"`
+	ListID       string      `json:"list_id"`
+	AllLibraries interface{} `json:"all_libraries"`
+	Offset       int64       `json:"offset"`
+	Limit        int64       `json:"limit"`
+}
+
+type GetReadingListImagesetsRow struct {
+	ID          string     `json:"id"`
+	LibraryID   string     `json:"library_id"`
+	Title       string     `json:"title"`
+	Summary     *string    `json:"summary"`
+	Language    *string    `json:"language"`
+	Category    *string    `json:"category"`
+	ReleaseDate *time.Time `json:"release_date"`
+	PageCount   int64      `json:"page_count"`
+	FilePath    string     `json:"file_path"`
+	FileSize    int64      `json:"file_size"`
+	ModTime     time.Time  `json:"mod_time"`
+	CoverPage   int64      `json:"cover_page"`
+	Artists     string     `json:"artists"`
+	Tags        string     `json:"tags"`
+	Parodies    string     `json:"parodies"`
+	Circles     string     `json:"circles"`
+	Characters  string     `json:"characters"`
+	Urls        string     `json:"urls"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+	Page        *int64     `json:"page"`
+	LastRead    *time.Time `json:"last_read"`
+	Completed   *bool      `json:"completed"`
+}
+
+func (q *Queries) GetReadingListImagesets(ctx context.Context, arg GetReadingListImagesetsParams) ([]GetReadingListImagesetsRow, error) {
+	rows, err := q.db.QueryContext(ctx, getReadingListImagesets,
+		arg.Uid,
+		arg.ListID,
+		arg.AllLibraries,
+		arg.Offset,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetReadingListImagesetsRow
+	for rows.Next() {
+		var i GetReadingListImagesetsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LibraryID,
+			&i.Title,
+			&i.Summary,
+			&i.Language,
+			&i.Category,
+			&i.ReleaseDate,
+			&i.PageCount,
+			&i.FilePath,
+			&i.FileSize,
+			&i.ModTime,
+			&i.CoverPage,
+			&i.Artists,
+			&i.Tags,
+			&i.Parodies,
+			&i.Circles,
+			&i.Characters,
+			&i.Urls,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Page,
+			&i.LastRead,
+			&i.Completed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listArchiveReadingListsForUser = `-- name: ListArchiveReadingListsForUser :many
@@ -271,6 +451,13 @@ select rl.id, rl.name, rl.created_at, rl.updated_at,
           and (?1 = 1
                or a.library_id in (select la.library_id from library_access as la where la.user_id = ?2))
        ) as archive_count,
+       (select count(*)
+        from reading_list_imageset as rli
+        join imageset as iset on iset.id = rli.imageset_id
+        where rli.list_id = rl.id
+          and (?1 = 1
+               or iset.library_id in (select la.library_id from library_access as la where la.user_id = ?2))
+       ) as imageset_count,
        exists (
            select 1 from reading_list_archive as rla
            where rla.list_id = rl.id and rla.archive_id = ?3
@@ -292,6 +479,7 @@ type ListArchiveReadingListsForUserRow struct {
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
 	ArchiveCount    int64     `json:"archive_count"`
+	ImagesetCount   int64     `json:"imageset_count"`
 	ContainsArchive bool      `json:"contains_archive"`
 }
 
@@ -310,7 +498,80 @@ func (q *Queries) ListArchiveReadingListsForUser(ctx context.Context, arg ListAr
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ArchiveCount,
+			&i.ImagesetCount,
 			&i.ContainsArchive,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listImagesetReadingListsForUser = `-- name: ListImagesetReadingListsForUser :many
+select rl.id, rl.name, rl.created_at, rl.updated_at,
+       (select count(*)
+        from reading_list_archive as rla
+        join archive as a on a.id = rla.archive_id
+        where rla.list_id = rl.id
+          and (?1 = 1
+               or a.library_id in (select la.library_id from library_access as la where la.user_id = ?2))
+       ) as archive_count,
+       (select count(*)
+        from reading_list_imageset as rli
+        join imageset as iset on iset.id = rli.imageset_id
+        where rli.list_id = rl.id
+          and (?1 = 1
+               or iset.library_id in (select la.library_id from library_access as la where la.user_id = ?2))
+       ) as imageset_count,
+       exists (
+           select 1 from reading_list_imageset as rli
+           where rli.list_id = rl.id and rli.imageset_id = ?3
+       ) = 1 as contains_imageset
+from reading_list as rl
+where rl.user_id = ?2
+order by datetime(rl.created_at) asc, rl.id asc
+`
+
+type ListImagesetReadingListsForUserParams struct {
+	AllLibraries interface{} `json:"all_libraries"`
+	UserID       string      `json:"user_id"`
+	ImagesetID   string      `json:"imageset_id"`
+}
+
+type ListImagesetReadingListsForUserRow struct {
+	ID               string    `json:"id"`
+	Name             string    `json:"name"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
+	ArchiveCount     int64     `json:"archive_count"`
+	ImagesetCount    int64     `json:"imageset_count"`
+	ContainsImageset bool      `json:"contains_imageset"`
+}
+
+func (q *Queries) ListImagesetReadingListsForUser(ctx context.Context, arg ListImagesetReadingListsForUserParams) ([]ListImagesetReadingListsForUserRow, error) {
+	rows, err := q.db.QueryContext(ctx, listImagesetReadingListsForUser, arg.AllLibraries, arg.UserID, arg.ImagesetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListImagesetReadingListsForUserRow
+	for rows.Next() {
+		var i ListImagesetReadingListsForUserRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ArchiveCount,
+			&i.ImagesetCount,
+			&i.ContainsImageset,
 		); err != nil {
 			return nil, err
 		}
@@ -388,7 +649,14 @@ select rl.id, rl.name, rl.created_at, rl.updated_at,
         where rla.list_id = rl.id
           and (?1 = 1
                or a.library_id in (select la.library_id from library_access as la where la.user_id = ?2))
-       ) as archive_count
+       ) as archive_count,
+       (select count(*)
+        from reading_list_imageset as rli
+        join imageset as iset on iset.id = rli.imageset_id
+        where rli.list_id = rl.id
+          and (?1 = 1
+               or iset.library_id in (select la.library_id from library_access as la where la.user_id = ?2))
+       ) as imageset_count
 from reading_list as rl
 where rl.user_id = ?2
 order by datetime(rl.created_at) asc, rl.id asc
@@ -400,11 +668,12 @@ type ListReadingListsForUserParams struct {
 }
 
 type ListReadingListsForUserRow struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
-	ArchiveCount int64     `json:"archive_count"`
+	ID            string    `json:"id"`
+	Name          string    `json:"name"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+	ArchiveCount  int64     `json:"archive_count"`
+	ImagesetCount int64     `json:"imageset_count"`
 }
 
 func (q *Queries) ListReadingListsForUser(ctx context.Context, arg ListReadingListsForUserParams) ([]ListReadingListsForUserRow, error) {
@@ -422,6 +691,7 @@ func (q *Queries) ListReadingListsForUser(ctx context.Context, arg ListReadingLi
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ArchiveCount,
+			&i.ImagesetCount,
 		); err != nil {
 			return nil, err
 		}
@@ -448,6 +718,21 @@ type RemoveArchiveFromReadingListParams struct {
 
 func (q *Queries) RemoveArchiveFromReadingList(ctx context.Context, arg RemoveArchiveFromReadingListParams) error {
 	_, err := q.db.ExecContext(ctx, removeArchiveFromReadingList, arg.ListID, arg.ArchiveID)
+	return err
+}
+
+const removeImagesetFromReadingList = `-- name: RemoveImagesetFromReadingList :exec
+delete from reading_list_imageset
+where list_id = ?1 and imageset_id = ?2
+`
+
+type RemoveImagesetFromReadingListParams struct {
+	ListID     string `json:"list_id"`
+	ImagesetID string `json:"imageset_id"`
+}
+
+func (q *Queries) RemoveImagesetFromReadingList(ctx context.Context, arg RemoveImagesetFromReadingListParams) error {
+	_, err := q.db.ExecContext(ctx, removeImagesetFromReadingList, arg.ListID, arg.ImagesetID)
 	return err
 }
 

@@ -3,8 +3,9 @@
 	import * as Pagination from '$lib/components/ui/pagination';
 	import * as ContextMenu from '$lib/components/ui/context-menu/index.js';
 	import ImageContextMenu from '$lib/components/ImageContextMenu.svelte';
+	import FavoriteWorkIcon from '$lib/components/favorites/FavoriteWorkIcon.svelte';
 	import { Button } from '$lib/components/ui/button';
-	import { AudioLines, BookOpen, Heart, Images } from '@lucide/svelte';
+	import { Heart, Images } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import {
@@ -12,6 +13,7 @@
 		favoriteImageEndpoint,
 		favoriteImageKey,
 		favoriteImageLabel,
+		favoriteImageOpenLabel,
 		favoriteImageSrc,
 		favoriteImageWorkHref,
 		type FavoriteImageItem,
@@ -86,13 +88,8 @@
 			{#each items as item, i (favoriteImageKey(item))}
 				{#snippet cellActions()}
 					<ContextMenu.Item onSelect={() => goto(resolve(favoriteImageWorkHref(item)))}>
-						{#if item.kind === 'audio'}
-							<AudioLines class="size-4" />
-							Open work
-						{:else}
-							<BookOpen class="size-4" />
-							Open in archive
-						{/if}
+						<FavoriteWorkIcon kind={item.kind} class="size-4" />
+						{favoriteImageOpenLabel(item)}
 					</ContextMenu.Item>
 				{/snippet}
 				<div class="group relative break-inside-avoid">
@@ -142,14 +139,10 @@
 								variant="secondary"
 								size="icon-sm"
 								aria-label="Open {item.title} in the library"
-								title={item.kind === 'audio' ? 'Open work' : 'Open in archive'}
+								title={favoriteImageOpenLabel(item)}
 								onclick={() => goto(resolve(favoriteImageWorkHref(item)))}
 							>
-								{#if item.kind === 'audio'}
-									<AudioLines class="size-4" />
-								{:else}
-									<BookOpen class="size-4" />
-								{/if}
+								<FavoriteWorkIcon kind={item.kind} class="size-4" />
 							</Button>
 							<Button
 								variant="secondary"

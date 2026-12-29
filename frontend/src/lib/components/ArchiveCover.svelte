@@ -4,7 +4,8 @@
 	import ImageContextMenu from '$lib/components/ImageContextMenu.svelte';
 	import ReadingListDialog from '$lib/components/ReadingListDialog.svelte';
 	import { errorMessage } from '$lib/api';
-	import { coverSrc, type ArchiveReadingList, type ArchiveReadingListCollection } from '$lib/types';
+	import type { ArchiveReadingList, ArchiveReadingListCollection } from '$lib/types';
+	import { workKinds, type PageWorkKind } from '$lib/workKind';
 	import { coverGaveUp, coverPollCount, watchCover } from '$lib/components/coverWatch.svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { onDestroy } from 'svelte';
@@ -12,11 +13,13 @@
 
 	let {
 		archive,
+		kind = 'archive',
 		alt = '',
 		watch = true,
 		mouseOnly = false,
 		class: className = ''
 	}: {
+		kind?: PageWorkKind;
 		/** The fields the cover URL and its placeholder depend on, and no more. */
 		archive: {
 			id: string;
@@ -46,6 +49,11 @@
 		mouseOnly?: boolean;
 		class?: string;
 	} = $props();
+
+	const workKind = $derived(workKinds[kind]);
+	const apiBase = $derived(workKind.apiBase);
+	const coverHref = $derived(workKind.coverSrc(archive));
+	const watchKey = $derived(`${kind}:${archive.id}`);
 
 	let coverEl = $state<HTMLImageElement | undefined>(undefined);
 	let coverLoaded = $state(false);
@@ -84,7 +92,7 @@
 		const request = ++favoriteRequest;
 
 		try {
-			const res = await fetch(`/api/archives/${archive.id}`);
+			const res = await fetch(`${apiBase}/${archive.id}`);
 			if (request !== favoriteRequest || !res.ok) return;
 
 			const archiveData = (await res.json()) as { is_favorited?: boolean };
@@ -107,7 +115,7 @@
 		listsLoading = true;
 
 		try {
-			const res = await fetch(`/api/archives/${archive.id}/reading-lists`);
+			const res = await fetch(`${apiBase}/${archive.id}/reading-lists`);
 			if (!active || request !== listsRequest) return;
 			if (!res.ok) {
 				listsError = true;
@@ -145,7 +153,7 @@
 		favoritePending = true;
 
 		try {
-			const res = await fetch(`/api/archives/${archive.id}/favorite`, {
+			const res = await fetch(`${apiBase}/${archive.id}/favorite`, {
 				method: wasFavorited ? 'DELETE' : 'PUT'
 			});
 			if (!res.ok) return;
@@ -169,7 +177,7 @@
 
 		try {
 			const res = await fetch(
-				`/api/reading-lists/${encodeURIComponent(list.id)}/archives/${encodeURIComponent(archive.id)}`,
+				`/api/reading-lists/${encodeURIComponent(list.id)}/${workKind.relationSegment}/${encodeURIComponent(archive.id)}`,
 				{ method: member ? 'PUT' : 'DELETE' }
 			);
 			if (!active) return;
@@ -215,7 +223,7 @@
 	// waiting on it (see coverWatch). An archive that doesn't report readiness
 	// at all gets no placeholder: we have no reason to think a cover is coming.
 	const coverPlaceholder = $derived(
-		!coverLoaded && archive.thumbs_ready === false && !coverGaveUp(archive.id)
+		!coverLoaded && archive.thumbs_ready === false && !coverGaveUp(watchKey)
 	);
 
 	// The result of one request, so it is re-armed whenever that request
@@ -236,7 +244,7 @@
 	// incomplete archive keeps pulsing over a cover it has.
 	let coverURL = '';
 	$effect(() => {
-		const url = coverSrc(archive);
+		const url = coverHref;
 		const waiting = archive.thumbs_ready === false;
 		const request = `${url}:${archive.thumbs_ready}:${waiting ? coverPollCount() : ''}`;
 		if (request === coverRequest) return;
@@ -265,7 +273,7 @@
 	$effect(() => {
 		if (archive.thumbs_ready !== false || !watch) return;
 
-		return watchCover(archive.id);
+		return watchCover(watchKey);
 	});
 </script>
 
@@ -321,7 +329,7 @@
 
 {#if !coverFailed}
 	<ImageContextMenu
-		src={coverSrc(archive)}
+		src={coverHref}
 		downloadName="{archive.id}-cover"
 		{mouseOnly}
 		onOpenChange={archiveMenuChanged}
@@ -331,7 +339,7 @@
 			<img
 				{...props}
 				bind:this={coverEl}
-				src={coverSrc(archive)}
+				src={coverHref}
 				{alt}
 				draggable="false"
 				tabindex="-1"
@@ -348,7 +356,8 @@
 {#if hasArchiveActions}
 	<ReadingListDialog
 		bind:open={listDialogOpen}
-		archiveId={archive.id}
+		{kind}
+		itemId={archive.id}
 		returnFocusTo={() =>
 			coverEl?.closest<HTMLElement>('a[href], a[role="checkbox"], a') ?? coverEl ?? null}
 	/>

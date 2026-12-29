@@ -194,7 +194,7 @@ func (p *Pipeline) run(ctx context.Context, input Input, localOnly bool) (*Resul
 	for _, source := range sources {
 		settings, err := p.resolveSettings(ctx, input.LibraryID, source.Name())
 		if err != nil {
-			p.logger.Warn("failed to resolve source settings", "source", source.Name(), "archive_id", input.ArchiveID, "error", err)
+			p.logger.Warn("failed to resolve source settings", "source", source.Name(), "work_id", input.WorkID, "error", err)
 			continue
 		}
 
@@ -212,7 +212,7 @@ func (p *Pipeline) run(ctx context.Context, input Input, localOnly bool) (*Resul
 
 		p.logger.Debug("trying metadata source",
 			"source", source.Name(),
-			"archive_id", input.ArchiveID,
+			"work_id", input.WorkID,
 		)
 
 		sourceInput := input
@@ -222,7 +222,7 @@ func (p *Pipeline) run(ctx context.Context, input Input, localOnly bool) (*Resul
 		if err != nil {
 			p.logger.Warn("metadata source failed",
 				"source", source.Name(),
-				"archive_id", input.ArchiveID,
+				"work_id", input.WorkID,
 				"error", err,
 			)
 
@@ -232,7 +232,7 @@ func (p *Pipeline) run(ctx context.Context, input Input, localOnly bool) (*Resul
 		if result == nil {
 			p.logger.Debug("metadata source returned nothing",
 				"source", source.Name(),
-				"archive_id", input.ArchiveID,
+				"work_id", input.WorkID,
 			)
 
 			continue
@@ -241,7 +241,7 @@ func (p *Pipeline) run(ctx context.Context, input Input, localOnly bool) (*Resul
 		merge(final, result)
 		p.logger.Debug("metadata source contributed",
 			"source", source.Name(),
-			"archive_id", input.ArchiveID,
+			"work_id", input.WorkID,
 		)
 	}
 

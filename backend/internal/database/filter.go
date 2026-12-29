@@ -63,6 +63,9 @@ const hasNoPHashExpr = "(archive.phash_p0 IS NULL AND archive.phash_p25 IS NULL 
 const (
 	archiveFirstArtistExpr = "(SELECT a.name FROM archive_artist aa JOIN artist a ON a.id = aa.artist_id WHERE aa.archive_id = archive.id ORDER BY a.name COLLATE NOCASE ASC, a.name ASC LIMIT 1)"
 	archiveProgressExpr    = "CASE WHEN reading_progress.completed = 1 THEN 101 ELSE MIN(100.0, COALESCE(CAST(reading_progress.page + 1 AS REAL) / NULLIF(archive.page_count, 0) * 100, 0)) END"
+
+	ratingSortDesc = "rating_desc"
+	ratingSortAsc  = "rating_asc"
 )
 
 // SortOptions holds every sort order accepted by the archive list, in the
@@ -84,26 +87,30 @@ var SortOptions = []SortOption{
 	{"page_count_asc", "Page Count (Low–High)", "archive.page_count ASC"},
 	{"progress_desc", "Progress (Most–Least)", "reading_progress.archive_id IS NULL, " + archiveProgressExpr + " DESC, archive.title ASC, archive.id ASC"},
 	{"progress_asc", "Progress (Least–Most)", "reading_progress.archive_id IS NULL, " + archiveProgressExpr + " ASC, archive.title ASC, archive.id ASC"},
-	{"rating_desc", "Rating (High–Low)", "archive_rating.rating IS NULL, archive_rating.rating DESC"},
-	{"rating_asc", "Rating (Low–High)", "archive_rating.rating IS NULL, archive_rating.rating ASC"},
+	{ratingSortDesc, "Rating (High–Low)", "archive_rating.rating IS NULL, archive_rating.rating DESC"},
+	{ratingSortAsc, "Rating (Low–High)", "archive_rating.rating IS NULL, archive_rating.rating ASC"},
 }
 
 const defaultSort = "created_at_desc"
 
+func resolveSortClause(options []SortOption, requested, defaultValue, fallback string) string {
+	for _, opt := range options {
+		if opt.Value == requested {
+			return opt.clause
+		}
+	}
+
+	for _, opt := range options {
+		if opt.Value == defaultValue {
+			return opt.clause
+		}
+	}
+
+	return fallback
+}
+
 func resolveSort(s string) string {
-	for _, opt := range SortOptions {
-		if opt.Value == s {
-			return opt.clause
-		}
-	}
-
-	for _, opt := range SortOptions {
-		if opt.Value == defaultSort {
-			return opt.clause
-		}
-	}
-
-	return "archive.created_at DESC"
+	return resolveSortClause(SortOptions, s, defaultSort, "archive.created_at DESC")
 }
 
 // ftsQuery turns raw user input into a single quoted FTS5 string literal, so
@@ -116,41 +123,93 @@ func ftsQuery(raw string) string {
 	return `"` + strings.ReplaceAll(raw, `"`, `""`) + `"`
 }
 
-// addRelationFilterNames appends one "AND EXISTS (...)" clause per value in names,
-// requiring the archive to be associated with every named row (AND semantics).
-//
-// joinTable, entityTable and joinCol are always caller-supplied constants (see
-// buildWhere) — never user input. Every user-controlled value is bound through
-// a "?" placeholder in args.
-func addRelationFilterNames(sb *strings.Builder, args *[]any, joinTable, entityTable, joinCol string, names []string) {
+func addFTSFilter(
+	sb *strings.Builder,
+	args *[]any,
+	workColumn, ftsTable, ftsIDColumn, rawQuery string,
+) {
+	query := strings.TrimSpace(rawQuery)
+	if utf8.RuneCountInString(query) < 3 {
+		return
+	}
+
+	sb.WriteString("AND " + workColumn + " IN (SELECT " + ftsIDColumn + " FROM " + ftsTable + " WHERE " + ftsTable + " MATCH ?) ")
+
+	*args = append(*args, ftsQuery(query))
+}
+
+// addRelationFilterNames appends one "AND EXISTS (...)" clause per value in
+// names, requiring the work to be associated with every named row (AND
+// semantics). Table and column arguments are caller-supplied constants, never
+// user input; values are bound through placeholders.
+func addRelationFilterNames(
+	sb *strings.Builder,
+	args *[]any,
+	joinTable, entityTable, joinCol, joinWorkColumn, workColumn string,
+	names []string,
+) {
 	for _, name := range names {
 		if name == "" {
 			continue
 		}
 
-		sb.WriteString("AND EXISTS (SELECT 1 FROM " + joinTable + " JOIN " + entityTable + " ON " + joinTable + "." + joinCol + " = " + entityTable + ".id WHERE " + joinTable + ".archive_id = archive.id AND " + entityTable + ".name = ?) ")
+		sb.WriteString("AND EXISTS (SELECT 1 FROM " + joinTable + " JOIN " + entityTable +
+			" ON " + joinTable + "." + joinCol + " = " + entityTable + ".id WHERE " +
+			joinTable + "." + joinWorkColumn + " = " + workColumn + " AND " +
+			entityTable + ".name = ?) ")
 
 		*args = append(*args, name)
 	}
 }
 
+func addLibraryScopeClause(
+	sb *strings.Builder,
+	args *[]any,
+	column, libraryID string,
+	libraryIDs []string,
+) {
+	switch {
+	case libraryID != "":
+		sb.WriteString("AND " + column + " = ? ")
+
+		*args = append(*args, libraryID)
+	case libraryIDs != nil:
+		if len(libraryIDs) == 0 {
+			sb.WriteString("AND 1=0 ")
+			return
+		}
+
+		sb.WriteString("AND " + column + " IN (")
+		sb.WriteString(strings.TrimSuffix(strings.Repeat("?,", len(libraryIDs)), ","))
+		sb.WriteString(") ")
+
+		for _, id := range libraryIDs {
+			*args = append(*args, id)
+		}
+	}
+}
+
 // addReadStatusFilter appends the caller's reading-state condition. The count
-// query has no reading_progress join, so the filter uses EXISTS to share one
-// clause with the page query.
-func addReadStatusFilter(sb *strings.Builder, args *[]any, f ArchiveFilter) {
-	switch f.ReadStatus {
+// query has no progress join, so the filter uses EXISTS to share one clause
+// with the page query.
+func addReadStatusFilter(
+	sb *strings.Builder,
+	args *[]any,
+	readStatus, workColumn, progressTable, progressColumn, userID string,
+) {
+	switch readStatus {
 	case "unread":
-		sb.WriteString("AND NOT EXISTS (SELECT 1 FROM reading_progress rp WHERE rp.archive_id = archive.id AND rp.user_id = ?) ")
+		sb.WriteString("AND NOT EXISTS (SELECT 1 FROM " + progressTable + " rp WHERE rp." + progressColumn + " = " + workColumn + " AND rp.user_id = ?) ")
 
-		*args = append(*args, f.UserID)
+		*args = append(*args, userID)
 	case "in_progress":
-		sb.WriteString("AND EXISTS (SELECT 1 FROM reading_progress rp WHERE rp.archive_id = archive.id AND rp.user_id = ? AND rp.completed = 0) ")
+		sb.WriteString("AND EXISTS (SELECT 1 FROM " + progressTable + " rp WHERE rp." + progressColumn + " = " + workColumn + " AND rp.user_id = ? AND rp.completed = 0) ")
 
-		*args = append(*args, f.UserID)
+		*args = append(*args, userID)
 	case "completed":
-		sb.WriteString("AND EXISTS (SELECT 1 FROM reading_progress rp WHERE rp.archive_id = archive.id AND rp.user_id = ? AND rp.completed = 1) ")
+		sb.WriteString("AND EXISTS (SELECT 1 FROM " + progressTable + " rp WHERE rp." + progressColumn + " = " + workColumn + " AND rp.user_id = ? AND rp.completed = 1) ")
 
-		*args = append(*args, f.UserID)
+		*args = append(*args, userID)
 	}
 }
 
@@ -162,30 +221,13 @@ func buildWhere(f ArchiveFilter) (string, []any) {
 
 	sb.WriteString("WHERE 1=1 ")
 
-	switch {
-	case f.LibraryID != "":
-		sb.WriteString("AND archive.library_id = ? ")
+	addLibraryScopeClause(&sb, &args, "archive.library_id", f.LibraryID, f.LibraryIDs)
 
-		args = append(args, f.LibraryID)
-	case f.LibraryIDs != nil:
-		if len(f.LibraryIDs) == 0 {
-			sb.WriteString("AND 1=0 ")
-		} else {
-			sb.WriteString("AND archive.library_id IN (")
-			sb.WriteString(strings.TrimSuffix(strings.Repeat("?,", len(f.LibraryIDs)), ","))
-			sb.WriteString(") ")
-
-			for _, id := range f.LibraryIDs {
-				args = append(args, id)
-			}
-		}
-	}
-
-	addRelationFilterNames(&sb, &args, "archive_artist", "artist", "artist_id", f.Artists)
-	addRelationFilterNames(&sb, &args, "archive_tag", "tag", "tag_id", f.Tags)
-	addRelationFilterNames(&sb, &args, "archive_character", "character", "character_id", f.Characters)
-	addRelationFilterNames(&sb, &args, "archive_parody", "parody", "parody_id", f.Parodies)
-	addRelationFilterNames(&sb, &args, "archive_circle", "circle", "circle_id", f.Circles)
+	addRelationFilterNames(&sb, &args, "archive_artist", "artist", "artist_id", "archive_id", "archive.id", f.Artists)
+	addRelationFilterNames(&sb, &args, "archive_tag", "tag", "tag_id", "archive_id", "archive.id", f.Tags)
+	addRelationFilterNames(&sb, &args, "archive_character", "character", "character_id", "archive_id", "archive.id", f.Characters)
+	addRelationFilterNames(&sb, &args, "archive_parody", "parody", "parody_id", "archive_id", "archive.id", f.Parodies)
+	addRelationFilterNames(&sb, &args, "archive_circle", "circle", "circle_id", "archive_id", "archive.id", f.Circles)
 
 	if f.Language != "" {
 		sb.WriteString("AND archive.language = ? ")
@@ -215,16 +257,12 @@ func buildWhere(f ArchiveFilter) (string, []any) {
 		args = append(args, f.UserID, f.Rating)
 	}
 
-	addReadStatusFilter(&sb, &args, f)
+	addReadStatusFilter(&sb, &args, f.ReadStatus, "archive.id", "reading_progress", "archive_id", f.UserID)
 
 	// The trigram tokenizer can't form a trigram from fewer than 3
 	// codepoints, so a shorter query would just silently match nothing -
 	// treat it as no search filter instead of a confusing empty result set.
-	if query := strings.TrimSpace(f.Query); utf8.RuneCountInString(query) >= 3 {
-		sb.WriteString("AND archive.id IN (SELECT archive_id FROM archive_fts WHERE archive_fts MATCH ?) ")
-
-		args = append(args, ftsQuery(query))
-	}
+	addFTSFilter(&sb, &args, "archive.id", "archive_fts", "archive_id", f.Query)
 
 	return sb.String(), args
 }

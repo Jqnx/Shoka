@@ -10,7 +10,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { FolderOpen, Plus } from '@lucide/svelte';
 	import type { Snippet } from 'svelte';
-	import type { LibraryType } from '$lib/types';
+	import { libraryTypeLabel, type LibraryType } from '$lib/types';
 
 	let {
 		types,
@@ -21,10 +21,6 @@
 		/** Custom trigger content; receives the props to spread onto it. Defaults to a plain button. */
 		trigger?: Snippet<[{ props: Record<string, unknown> }]>;
 	} = $props();
-
-	function typeLabel(type: string) {
-		return type.charAt(0).toUpperCase() + type.slice(1);
-	}
 
 	const DEFAULT_TYPE = 'doujinshi';
 
@@ -38,7 +34,7 @@
 	let libraryType = $state(defaultType());
 	let path = $state('');
 	let browseOpen = $state(false);
-	const libraryTypeLabel = $derived(typeLabel(libraryType));
+	const selectedTypeLabel = $derived(libraryTypeLabel(libraryType));
 </script>
 
 <Dialog.Root bind:open>
@@ -58,7 +54,7 @@
 		<Dialog.Header>
 			<Dialog.Title>Add library</Dialog.Title>
 			<Dialog.Description>
-				Shoka will scan this folder for archives and keep watching it for changes.
+				Shoka will scan this folder for items and keep watching it for changes.
 			</Dialog.Description>
 		</Dialog.Header>
 
@@ -113,16 +109,16 @@
 					<Field.Label for="add-library-type">Content type</Field.Label>
 					<Select.Root type="single" name="type" bind:value={libraryType}>
 						<Select.Trigger id="add-library-type" class="w-full">
-							{libraryTypeLabel}
+							{selectedTypeLabel}
 						</Select.Trigger>
 						<Select.Content>
 							{#each types as type (type.type)}
 								<Select.Item
 									value={type.type}
-									label={typeLabel(type.type)}
+									label={libraryTypeLabel(type.type)}
 									disabled={!type.supported}
 								>
-									{typeLabel(type.type)}{!type.supported ? ' (coming soon)' : ''}
+									{libraryTypeLabel(type.type)}{!type.supported ? ' (coming soon)' : ''}
 								</Select.Item>
 							{/each}
 						</Select.Content>

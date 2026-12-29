@@ -27,6 +27,9 @@ import (
 // libraryTypeAudio is the library type whose works are voice/audio folders.
 const libraryTypeAudio = "audio"
 
+// libraryTypeImageset is the library type whose works are image-set galleries.
+const libraryTypeImageset = "imageset"
+
 // defaultLibrarySources seeds a newly created library's per-library
 // metadata source settings with the same defaults the app previously used
 // as global config.
@@ -379,7 +382,7 @@ func (h *LibraryHandler) UpdateLibrary(w http.ResponseWriter, r *http.Request) {
 // DeleteLibrary godoc
 //
 //	@Summary		Delete a library
-//	@Description	Cascade-deletes every archive and audio work, and cached data belonging to this library. Does not touch files on disk.
+//	@Description	Cascade-deletes every archive, image set, and audio work, and cached data belonging to this library. Does not touch files on disk.
 //	@Tags			admin
 //	@Param			id	path	string	true	"Library ID"
 //	@Success		204
@@ -403,7 +406,7 @@ func (h *LibraryHandler) DeleteLibrary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	archiveIDs, audioIDs, err := database.DeleteLibrary(r.Context(), h.queries, h.db, id)
+	archiveIDs, imagesetIDs, audioIDs, err := database.DeleteLibrary(r.Context(), h.queries, h.db, id)
 	if err != nil {
 		h.logger.Error("delete library failed", "id", id, "error", err)
 		response.InternalError(w, "failed to delete library")
@@ -415,6 +418,12 @@ func (h *LibraryHandler) DeleteLibrary(w http.ResponseWriter, r *http.Request) {
 	for _, archiveID := range archiveIDs {
 		if err := h.processor.EvictAll(archiveID); err != nil {
 			h.logger.Warn("evict archive cache failed", "id", archiveID, "error", err)
+		}
+	}
+
+	for _, imagesetID := range imagesetIDs {
+		if err := h.processor.EvictAll(image.ImagesetCacheKey(imagesetID)); err != nil {
+			h.logger.Warn("evict imageset cache failed", "id", imagesetID, "error", err)
 		}
 	}
 
@@ -489,8 +498,8 @@ func (h *LibraryHandler) ScanAllLibraries(w http.ResponseWriter, r *http.Request
 
 // GenerateLibraryCovers godoc
 //
-//	@Summary		Enqueue cover generation for one library's archives
-//	@Description	Library-scoped counterpart to /api/admin/covers, which does the same for every library at once.
+//	@Summary		Enqueue cover generation for one library's items
+//	@Description	Library-scoped counterpart to /api/admin/covers, which does the same for every library at once. Archives and image sets are supported.
 //	@Tags			admin
 //	@Param			id	path	string	true	"Library ID"
 //	@Success		204
@@ -501,7 +510,8 @@ func (h *LibraryHandler) ScanAllLibraries(w http.ResponseWriter, r *http.Request
 func (h *LibraryHandler) GenerateLibraryCovers(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
-	if _, err := h.queries.GetLibraryByID(r.Context(), id); err != nil {
+	lib, err := h.queries.GetLibraryByID(r.Context(), id)
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			response.NotFound(w, "library not found")
 			return
@@ -509,6 +519,12 @@ func (h *LibraryHandler) GenerateLibraryCovers(w http.ResponseWriter, r *http.Re
 
 		h.logger.Error("get library failed", "id", id, "error", err)
 		response.InternalError(w, "failed to get library")
+
+		return
+	}
+
+	if lib.Type == libraryTypeImageset {
+		h.generateImagesetLibraryCovers(w, r, id)
 
 		return
 	}
@@ -538,6 +554,36 @@ func (h *LibraryHandler) GenerateLibraryCovers(w http.ResponseWriter, r *http.Re
 
 	h.activity.Record(r.Context(), activity.SeverityInfo, activity.EventMaintenanceCovers,
 		fmt.Sprintf("Queued cover generation for %d archives", enqueued))
+
+	response.NoContent(w)
+}
+
+func (h *LibraryHandler) generateImagesetLibraryCovers(w http.ResponseWriter, r *http.Request, id string) {
+	imagesets, err := h.queries.GetImagesetFilePathsByLibrary(r.Context(), id)
+	if err != nil {
+		h.logger.Error("get library image sets failed", "id", id, "error", err)
+		response.InternalError(w, "failed to get image sets")
+
+		return
+	}
+
+	enqueued := 0
+
+	for _, imageset := range imagesets {
+		if err := h.queue.Enqueue(r.Context(), jobs.JobTypeImagesetCover, jobs.ImagesetCoverPayload{
+			ImagesetID: imageset.ID,
+			FilePath:   imageset.FilePath,
+			PageIndex:  int(imageset.CoverPage),
+		}); err != nil {
+			h.logger.Error("enqueue imageset cover job failed", "imageset_id", imageset.ID, "error", err)
+			continue
+		}
+
+		enqueued++
+	}
+
+	h.activity.Record(r.Context(), activity.SeverityInfo, activity.EventMaintenanceCovers,
+		fmt.Sprintf("Queued cover generation for %d image sets", enqueued))
 
 	response.NoContent(w)
 }

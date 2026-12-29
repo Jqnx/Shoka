@@ -24,7 +24,15 @@ declare global {
 		// interface Error {}
 		// interface PageData {}
 		interface PageState {
-			tab?: 'archives' | 'audio' | 'account' | 'appearance' | 'api-keys' | 'security';
+			tab?:
+				| 'archives'
+				| 'imagesets'
+				| 'audio'
+				| 'pages'
+				| 'account'
+				| 'appearance'
+				| 'api-keys'
+				| 'security';
 		}
 		// interface Platform {}
 	}

@@ -1,17 +1,20 @@
 <script lang="ts">
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
 	import ReadingListDialogBody from './ReadingListDialogBody.svelte';
+	import type { PageWorkKind } from '$lib/workKind';
 
 	let {
 		open = $bindable(false),
-		archiveId,
-		archiveIds,
+		kind = 'archive',
+		itemId,
+		itemIds,
 		onAdded,
 		returnFocusTo
 	}: {
 		open?: boolean;
-		archiveId?: string;
-		archiveIds?: string[];
+		kind?: PageWorkKind;
+		itemId?: string;
+		itemIds?: string[];
 		onAdded?: () => void;
 		returnFocusTo?: () => HTMLElement | null;
 	} = $props();
@@ -19,10 +22,11 @@
 
 <Dialog.Root bind:open>
 	{#if open}
-		{#key archiveId ?? 'bulk'}
+		{#key itemId ?? 'bulk'}
 			<ReadingListDialogBody
-				{archiveId}
-				{archiveIds}
+				{kind}
+				{itemId}
+				{itemIds}
 				{returnFocusTo}
 				onClose={() => (open = false)}
 				onAdded={() => {

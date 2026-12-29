@@ -1,12 +1,14 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import { errorMessage } from '$lib/server/api';
+import { errorMessage, jsonOr } from '$lib/server/api';
 import { guard } from '$lib/server/guard';
 import type {
 	Artist,
 	ArchiveLanguage,
 	ArchiveListResponse,
 	AudioListResponse,
+	ImagesetFacetsResponse,
+	ImagesetListResponse,
 	Character,
 	Circle,
 	MetadataSourceInfo,
@@ -16,19 +18,127 @@ import type {
 	VoiceActor
 } from '$lib/types';
 
-const DEFAULT_LIMIT = 40;
-const MAX_LIMIT = 100;
+import { parseLimitParam, parsePageParam } from '$lib/server/pagination';
+
+function buildLibraryQueryParams(
+	libraryId: string,
+	page: number,
+	limit: number,
+	filters: Record<string, string | string[]>
+): URLSearchParams {
+	const params = new URLSearchParams({
+		library_id: libraryId,
+		page: String(page),
+		limit: String(limit)
+	});
+
+	for (const [key, value] of Object.entries(filters)) {
+		if (Array.isArray(value)) {
+			for (const entry of value) params.append(key, entry);
+		} else if (value) {
+			params.set(key, value);
+		}
+	}
+
+	return params;
+}
+
+async function redirectToRandomWork(
+	fetchFn: typeof globalThis.fetch,
+	url: URL,
+	params: URLSearchParams,
+	options: {
+		endpoint: string;
+		detailPath: string;
+		notFoundMessage: string;
+		failureMessage: string;
+		includeFrom: boolean;
+	}
+): Promise<never> {
+	const randomParams = new URLSearchParams(params);
+	randomParams.delete('page');
+	randomParams.delete('limit');
+
+	const res = await fetchFn(`${options.endpoint}?${randomParams}`);
+	if (res.status === 404) error(404, options.notFoundMessage);
+	if (!res.ok) error(500, options.failureMessage);
+
+	const { id }: { id: string } = await res.json();
+	if (!options.includeFrom) redirect(303, `${options.detailPath}/${id}`);
+
+	const fromParams = new URLSearchParams(url.searchParams);
+	fromParams.delete('shuffle');
+	const fromQuery = fromParams.toString();
+	const from = fromQuery ? `${url.pathname}?${fromQuery}` : url.pathname;
+	redirect(303, `${options.detailPath}/${id}?from=${encodeURIComponent(from)}`);
+}
 
 export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 	const { libraries } = await parent();
 	const library = libraries.find((l) => l.id === params.libraryId);
 	if (!library) error(404, 'Library not found');
 
-	const page = Math.max(1, parseInt(url.searchParams.get('page') ?? '1'));
-	const limit = Math.min(
-		MAX_LIMIT,
-		Math.max(1, parseInt(url.searchParams.get('limit') ?? String(DEFAULT_LIMIT)) || DEFAULT_LIMIT)
-	);
+	const page = parsePageParam(url.searchParams.get('page'));
+	const limit = parseLimitParam(url.searchParams.get('limit'));
+
+	if (library.type === 'imageset') {
+		const rawRating = url.searchParams.get('rating') ?? '';
+		const rawReadStatus = url.searchParams.get('read_status') ?? '';
+		const readStatus = ['unread', 'in_progress', 'completed'].includes(rawReadStatus)
+			? rawReadStatus
+			: '';
+		const filters = {
+			q: url.searchParams.get('q') ?? '',
+			rating: /^[1-5]$/.test(rawRating) ? rawRating : '',
+			read_status: readStatus,
+			sort: url.searchParams.get('sort') ?? '',
+			tag: url.searchParams.getAll('tag'),
+			artist: url.searchParams.getAll('artist')
+		};
+
+		const imagesetParams = buildLibraryQueryParams(library.id, page, limit, filters);
+
+		if (url.searchParams.has('shuffle')) {
+			await redirectToRandomWork(fetch, url, imagesetParams, {
+				endpoint: '/api/imagesets/random',
+				detailPath: '/imageset',
+				notFoundMessage: 'No image sets match the current filters',
+				failureMessage: 'Failed to pick a random image set',
+				includeFrom: true
+			});
+		}
+
+		const facetsParams = new URLSearchParams({ library_id: library.id });
+		const [res, facetsRes, sortOptionsRes] = await Promise.all([
+			fetch(`/api/imagesets?${imagesetParams}`),
+			fetch(`/api/imagesets/facets?${facetsParams}`),
+			fetch('/api/imagesets/sort-options')
+		]);
+
+		const imagesetsData = await jsonOr<ImagesetListResponse>(res, {
+			items: [],
+			total: 0,
+			page,
+			limit
+		});
+		const facets = await jsonOr<ImagesetFacetsResponse>(facetsRes, { artists: [], tags: [] });
+		const artists = facets.artists ?? [];
+		const tags = facets.tags ?? [];
+		const sortOptions = await jsonOr<SortOptionResponse[]>(sortOptionsRes, []);
+
+		return {
+			kind: 'imageset' as const,
+			library,
+			imagesets: imagesetsData.items ?? [],
+			total: Number(imagesetsData.total),
+			page,
+			limit,
+			filters,
+			artists,
+			tags,
+			sortOptions
+		};
+	}
 
 	// An audio library is browsed exactly like a doujinshi one, at its own
 	// library URL; only the data and the rendered view differ.
@@ -50,32 +160,16 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 			voice_actor: url.searchParams.getAll('voice_actor')
 		};
 
-		const audioParams = new URLSearchParams({
-			library_id: library.id,
-			page: String(page),
-			limit: String(limit)
-		});
-		if (filters.q) audioParams.set('q', filters.q);
-		if (filters.favorites) audioParams.set('favorites', filters.favorites);
-		if (filters.rating) audioParams.set('rating', filters.rating);
-		if (filters.play_status) audioParams.set('play_status', filters.play_status);
-		if (filters.sort) audioParams.set('sort', filters.sort);
-		for (const tag of filters.tag) audioParams.append('tag', tag);
-		for (const artist of filters.artist) audioParams.append('artist', artist);
-		for (const circle of filters.circle) audioParams.append('circle', circle);
-		for (const voiceActor of filters.voice_actor) audioParams.append('voice_actor', voiceActor);
+		const audioParams = buildLibraryQueryParams(library.id, page, limit, filters);
 
 		if (url.searchParams.has('shuffle')) {
-			const randomParams = new URLSearchParams(audioParams);
-			randomParams.delete('page');
-			randomParams.delete('limit');
-
-			const res = await fetch(`/api/audio/random?${randomParams}`);
-			if (res.status === 404) error(404, 'No works match the current filters');
-			if (!res.ok) error(500, 'Failed to pick a random work');
-
-			const { id }: { id: string } = await res.json();
-			redirect(303, `/audio/${id}`);
+			await redirectToRandomWork(fetch, url, audioParams, {
+				endpoint: '/api/audio/random',
+				detailPath: '/audio',
+				notFoundMessage: 'No works match the current filters',
+				failureMessage: 'Failed to pick a random work',
+				includeFrom: false
+			});
 		}
 
 		const [res, artistsRes, tagsRes, circlesRes, voiceActorsRes, languagesRes, sortOptionsRes] =
@@ -89,15 +183,18 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 				fetch('/api/audio/sort-options')
 			]);
 
-		const audio: AudioListResponse = res.ok
-			? await res.json()
-			: { items: [], total: 0, page, limit };
-		const artists: Artist[] = artistsRes.ok ? await artistsRes.json() : [];
-		const tags: Tag[] = tagsRes.ok ? await tagsRes.json() : [];
-		const allCircles: Circle[] = circlesRes.ok ? await circlesRes.json() : [];
-		const voiceActors: VoiceActor[] = voiceActorsRes.ok ? await voiceActorsRes.json() : [];
-		const languages: ArchiveLanguage[] = languagesRes.ok ? await languagesRes.json() : [];
-		const sortOptions: SortOptionResponse[] = sortOptionsRes.ok ? await sortOptionsRes.json() : [];
+		const audio = await jsonOr<AudioListResponse>(res, {
+			items: [],
+			total: 0,
+			page,
+			limit
+		});
+		const artists = await jsonOr<Artist[]>(artistsRes, []);
+		const tags = await jsonOr<Tag[]>(tagsRes, []);
+		const allCircles = await jsonOr<Circle[]>(circlesRes, []);
+		const voiceActors = await jsonOr<VoiceActor[]>(voiceActorsRes, []);
+		const languages = await jsonOr<ArchiveLanguage[]>(languagesRes, []);
+		const sortOptions = await jsonOr<SortOptionResponse[]>(sortOptionsRes, []);
 
 		return {
 			kind: 'audio' as const,
@@ -148,40 +245,16 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 		artist: url.searchParams.getAll('artist')
 	};
 
-	const archiveParams = new URLSearchParams({
-		library_id: library.id,
-		page: String(page),
-		limit: String(limit)
-	});
-	if (filters.q) archiveParams.set('q', filters.q);
-	if (filters.has_phash) archiveParams.set('has_phash', filters.has_phash);
-	if (filters.rating) archiveParams.set('rating', filters.rating);
-	if (filters.read_status) archiveParams.set('read_status', filters.read_status);
-	if (filters.sort) archiveParams.set('sort', filters.sort);
-	if (filters.category) archiveParams.set('category', filters.category);
-	if (filters.language) archiveParams.set('language', filters.language);
-	for (const tag of filters.tag) archiveParams.append('tag', tag);
-	for (const character of filters.character) archiveParams.append('character', character);
-	for (const parody of filters.parody) archiveParams.append('parody', parody);
-	for (const circle of filters.circle) archiveParams.append('circle', circle);
-	for (const artist of filters.artist) archiveParams.append('artist', artist);
+	const archiveParams = buildLibraryQueryParams(library.id, page, limit, filters);
 
 	if (url.searchParams.has('shuffle')) {
-		const randomParams = new URLSearchParams(archiveParams);
-		randomParams.delete('page');
-		randomParams.delete('limit');
-
-		const res = await fetch(`/api/archives/random?${randomParams}`);
-		if (res.status === 404) error(404, 'No archives match the current filters');
-		if (!res.ok) error(500, 'Failed to pick a random archive');
-
-		const { id }: { id: string } = await res.json();
-
-		const fromParams = new URLSearchParams(url.searchParams);
-		fromParams.delete('shuffle');
-		const fromQuery = fromParams.toString();
-		const from = fromQuery ? `${url.pathname}?${fromQuery}` : url.pathname;
-		redirect(303, `/a/${id}?from=${encodeURIComponent(from)}`);
+		await redirectToRandomWork(fetch, url, archiveParams, {
+			endpoint: '/api/archives/random',
+			detailPath: '/a',
+			notFoundMessage: 'No archives match the current filters',
+			failureMessage: 'Failed to pick a random archive',
+			includeFrom: true
+		});
 	}
 
 	const [
@@ -212,18 +285,21 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 		fetch(`/api/metadata/sources?library_id=${library.id}`)
 	]);
 
-	const archivesData: ArchiveListResponse = archivesRes.ok
-		? await archivesRes.json()
-		: { items: [], total: 0, page, limit };
-	const artists: Artist[] = artistsRes.ok ? await artistsRes.json() : [];
-	const tags: Tag[] = tagsRes.ok ? await tagsRes.json() : [];
-	const characters: Character[] = charactersRes.ok ? await charactersRes.json() : [];
-	const parodies: Parody[] = parodiesRes.ok ? await parodiesRes.json() : [];
-	const allCircles: Circle[] = circlesRes.ok ? await circlesRes.json() : [];
-	const sortOptions: SortOptionResponse[] = sortOptionsRes.ok ? await sortOptionsRes.json() : [];
-	const categories: string[] = categoriesRes.ok ? await categoriesRes.json() : [];
-	const languages: ArchiveLanguage[] = languagesRes.ok ? await languagesRes.json() : [];
-	const metadataSources: MetadataSourceInfo[] = sourcesRes.ok ? await sourcesRes.json() : [];
+	const archivesData = await jsonOr<ArchiveListResponse>(archivesRes, {
+		items: [],
+		total: 0,
+		page,
+		limit
+	});
+	const artists = await jsonOr<Artist[]>(artistsRes, []);
+	const tags = await jsonOr<Tag[]>(tagsRes, []);
+	const characters = await jsonOr<Character[]>(charactersRes, []);
+	const parodies = await jsonOr<Parody[]>(parodiesRes, []);
+	const allCircles = await jsonOr<Circle[]>(circlesRes, []);
+	const sortOptions = await jsonOr<SortOptionResponse[]>(sortOptionsRes, []);
+	const categories = await jsonOr<string[]>(categoriesRes, []);
+	const languages = await jsonOr<ArchiveLanguage[]>(languagesRes, []);
+	const metadataSources = await jsonOr<MetadataSourceInfo[]>(sourcesRes, []);
 
 	return {
 		kind: 'archive' as const,

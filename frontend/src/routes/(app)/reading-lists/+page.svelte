@@ -104,7 +104,7 @@
 					<List class="mb-3 size-10 text-muted-foreground/40" />
 					<p class="text-base font-medium text-foreground">No reading lists yet</p>
 					<p class="mt-1 text-sm text-muted-foreground">
-						Create a list to group archives for later.
+						Create a list to group archives and image sets for later.
 					</p>
 				</div>
 			{:else}
@@ -123,8 +123,8 @@
 								<div class="flex flex-1 flex-col gap-1 p-2">
 									<p class="line-clamp-2 text-xs leading-tight font-medium">{list.name}</p>
 									<p class="mt-auto text-xs text-muted-foreground">
-										{list.archive_count}
-										{list.archive_count === 1 ? 'archive' : 'archives'}
+										{list.archive_count + list.imageset_count}
+										{list.archive_count + list.imageset_count === 1 ? 'item' : 'items'}
 									</p>
 								</div>
 							</a>
@@ -178,7 +178,7 @@
 			<Dialog.Title>{editMode === 'create' ? 'New list' : 'Rename list'}</Dialog.Title>
 			<Dialog.Description>
 				{editMode === 'create'
-					? 'Name this reading list so you can add archives to it.'
+					? 'Name this reading list so you can add archives and image sets to it.'
 					: 'Give this reading list a new name.'}
 			</Dialog.Description>
 		</Dialog.Header>
@@ -258,7 +258,7 @@
 		<AlertDialog.Header>
 			<AlertDialog.Title>Delete "{deleteTarget?.name}"?</AlertDialog.Title>
 			<AlertDialog.Description>
-				This removes the reading list. The archives in it are not deleted.
+				This removes the reading list. Its archives and image sets are not deleted.
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<form

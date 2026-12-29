@@ -144,6 +144,18 @@ type RandomItemResponse struct {
 	ID string `json:"id"`
 }
 
+func sortOptionResponses(options []database.SortOption) []SortOptionResponse {
+	items := make([]SortOptionResponse, 0, len(options))
+	for _, opt := range options {
+		items = append(items, SortOptionResponse{
+			Value:       opt.Value,
+			DisplayName: opt.DisplayName,
+		})
+	}
+
+	return items
+}
+
 // SortOptionResponse is one selectable sort field offered to clients.
 type SortOptionResponse struct {
 	Value       string `json:"value"`
@@ -281,15 +293,7 @@ func buildArchiveListResponses(
 //	@Success		200	{array}		SortOptionResponse
 //	@Router			/api/archives/sort-options [get]
 func (h *ArchiveHandler) GetArchiveSortOptions(w http.ResponseWriter, _ *http.Request) {
-	items := make([]SortOptionResponse, 0, len(database.SortOptions))
-	for _, opt := range database.SortOptions {
-		items = append(items, SortOptionResponse{
-			Value:       opt.Value,
-			DisplayName: opt.DisplayName,
-		})
-	}
-
-	response.JSON(w, http.StatusOK, items)
+	response.JSON(w, http.StatusOK, sortOptionResponses(database.SortOptions))
 }
 
 // GetCategories godoc
@@ -401,18 +405,7 @@ func readStatusParam(raw string) string {
 // LibraryIDs means unrestricted; otherwise it is set to the allowed IDs
 // (empty means none). An explicit LibraryID is checked, not rewritten.
 func scopeArchiveFilter(scope auth.LibraryScope, f *database.ArchiveFilter) bool {
-	if f.LibraryID != "" {
-		return scope.Allows(f.LibraryID)
-	}
-
-	if !scope.Unrestricted() {
-		f.LibraryIDs = scope.IDs
-		if f.LibraryIDs == nil {
-			f.LibraryIDs = []string{}
-		}
-	}
-
-	return true
+	return scopeLibraryFilter(scope, f.LibraryID, func(ids []string) { f.LibraryIDs = ids })
 }
 
 // archiveFilterFromRequest reads the archive list query parameters into an
@@ -525,25 +518,15 @@ func (h *ArchiveHandler) GetArchives(w http.ResponseWriter, r *http.Request) {
 func (h *ArchiveHandler) GetRandomArchive(w http.ResponseWriter, r *http.Request) {
 	filter := archiveFilterFromRequest(r)
 
-	if !scopeArchiveFilter(auth.LibraryScopeFromContext(r.Context()), &filter) {
-		response.NotFound(w, "library not found")
-		return
-	}
-
-	id, err := database.RandomArchive(r.Context(), h.db, filter)
-	if errors.Is(err, sql.ErrNoRows) {
-		response.NotFound(w, "no archives match the current filters")
-		return
-	}
-
-	if err != nil {
-		h.logger.Error("random archive failed", "error", err)
-		response.InternalError(w, "failed to pick a random archive")
-
-		return
-	}
-
-	response.JSON(w, http.StatusOK, RandomItemResponse{ID: id})
+	respondRandomWork(w, r, h.logger, randomWorkSpec{
+		scope: func(scope auth.LibraryScope) bool { return scopeArchiveFilter(scope, &filter) },
+		pick: func(ctx context.Context) (string, error) {
+			return database.RandomArchive(ctx, h.db, filter)
+		},
+		notFoundMsg: "no archives match the current filters",
+		logMsg:      "random archive failed",
+		failMsg:     "failed to pick a random archive",
+	})
 }
 
 // GetRecentlyRead godoc
@@ -703,25 +686,8 @@ func loadScopedArchiveForRequest(
 	logger *slog.Logger,
 	id string,
 ) (sqlc.Archive, bool) {
-	archive, err := queries.GetArchiveByID(r.Context(), id)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			response.NotFound(w, "archive not found")
-			return sqlc.Archive{}, false
-		}
-
-		logger.Error("get archive failed", "id", id, "error", err)
-		response.InternalError(w, "failed to get archive")
-
-		return sqlc.Archive{}, false
-	}
-
-	if !auth.LibraryScopeFromContext(r.Context()).Allows(archive.LibraryID) {
-		response.NotFound(w, "archive not found")
-		return sqlc.Archive{}, false
-	}
-
-	return archive, true
+	return loadScopedWork(w, r, logger, id, "archive", "archive", queries.GetArchiveByID,
+		func(archive sqlc.Archive) string { return archive.LibraryID })
 }
 
 // GetArchive godoc
@@ -972,48 +938,27 @@ type UpdateProgressRequest struct {
 //	@Failure		500	{object}	response.Error
 //	@Router			/api/archives/{id}/progress [put]
 func (h *ArchiveHandler) UpdateProgress(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	userID := auth.UserIDFromContext(r.Context())
+	h.progressUpdateOps().handle(w, r, h.logger, "upsert reading progress failed", "failed to update progress")
+}
 
-	archive, ok := h.loadScopedArchive(w, r, id)
-	if !ok {
-		return
-	}
+func (h *ArchiveHandler) progressUpdateOps() progressUpdateOps {
+	return newProgressUpdateOps(
+		func(w http.ResponseWriter, r *http.Request, id string) (int, bool) {
+			archive, ok := h.loadScopedArchive(w, r, id)
+			return int(archive.PageCount), ok
+		},
+		h.queries.UpsertReadingProgress,
+		archiveProgressParams,
+		archiveProgressResponse,
+	)
+}
 
-	var body UpdateProgressRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		response.BadRequest(w, "invalid request body")
-		return
-	}
+func archiveProgressParams(id, userID string, body UpdateProgressRequest, completed bool) sqlc.UpsertReadingProgressParams {
+	return sqlc.UpsertReadingProgressParams{ArchiveID: id, UserID: userID, Page: int64(body.Page), Completed: completed}
+}
 
-	if archive.PageCount > 0 && (body.Page < 0 || body.Page >= int(archive.PageCount)) {
-		response.BadRequest(w, "page out of range")
-		return
-	}
-
-	completed := archive.PageCount > 0 && body.Page >= int(archive.PageCount)-1
-	if body.Completed != nil {
-		completed = *body.Completed
-	}
-
-	row, err := h.queries.UpsertReadingProgress(r.Context(), sqlc.UpsertReadingProgressParams{
-		ArchiveID: id,
-		UserID:    userID,
-		Page:      int64(body.Page),
-		Completed: completed,
-	})
-	if err != nil {
-		h.logger.Error("upsert reading progress failed", "id", id, "error", err)
-		response.InternalError(w, "failed to update progress")
-
-		return
-	}
-
-	response.JSON(w, http.StatusOK, ProgressResponse{
-		CurrentPage: int(row.Page),
-		LastRead:    row.LastRead,
-		Completed:   row.Completed,
-	})
+func archiveProgressResponse(row sqlc.ReadingProgress) ProgressResponse {
+	return progressResponse(row.Page, row.LastRead, row.Completed)
 }
 
 // MarkStarted godoc
@@ -1136,36 +1081,29 @@ type SetRatingRequest struct {
 //	@Failure		500	{object}	response.Error
 //	@Router			/api/archives/{id}/rating [put]
 func (h *ArchiveHandler) SetRating(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	userID := auth.UserIDFromContext(r.Context())
+	h.ratingSetOps().handle(w, r, h.logger, "upsert archive rating failed", "failed to rate archive")
+}
 
-	var body SetRatingRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		response.BadRequest(w, "invalid request body")
-		return
+func (h *ArchiveHandler) ratingSetOps() ratingSetOps {
+	return ratingSetOps{
+		load: func(w http.ResponseWriter, r *http.Request, id string) bool {
+			_, ok := h.loadScopedArchive(w, r, id)
+			return ok
+		},
+		upsert: func(ctx context.Context, id, userID string, rating int64) error {
+			return h.upsertArchiveRating(ctx, id, userID, rating)
+		},
 	}
+}
 
-	if body.Rating < 1 || body.Rating > 5 {
-		response.BadRequest(w, "rating must be between 1 and 5")
-		return
-	}
-
-	if _, ok := h.loadScopedArchive(w, r, id); !ok {
-		return
-	}
-
-	if _, err := h.queries.UpsertArchiveRating(r.Context(), sqlc.UpsertArchiveRatingParams{
+func (h *ArchiveHandler) upsertArchiveRating(ctx context.Context, id, userID string, rating int64) error {
+	_, err := h.queries.UpsertArchiveRating(ctx, sqlc.UpsertArchiveRatingParams{
 		ArchiveID: id,
 		UserID:    userID,
-		Rating:    int64(body.Rating),
-	}); err != nil {
-		h.logger.Error("upsert archive rating failed", "id", id, "error", err)
-		response.InternalError(w, "failed to rate archive")
+		Rating:    rating,
+	})
 
-		return
-	}
-
-	response.NoContent(w)
+	return err
 }
 
 // RemoveRating godoc
@@ -1364,47 +1302,7 @@ func (h *ArchiveHandler) GetCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A rescan can shrink page_count out from under a previously-chosen
-	// cover_page (pages removed from the archive on disk) - clamp back to
-	// page 0 rather than serving a stale/out-of-range thumbnail path.
-	coverPage := int(archive.CoverPage)
-	if coverPage < 0 || coverPage >= int(archive.PageCount) {
-		coverPage = 0
-	}
-
-	path := h.processor.ThumbPath(id, coverPage)
-
-	// The chosen page's thumbnail hasn't been (re)generated yet (e.g. the
-	// cover job triggered by PUT .../cover is still queued) - fall back to
-	// page 0 rather than 404ing.
-	if path == "" && coverPage != 0 {
-		coverPage = 0
-		path = h.processor.ThumbPath(id, coverPage)
-	}
-
-	if path == "" {
-		// A 404 is heuristically cacheable, and this one is expected to stop
-		// being true as soon as the cover job finishes - without no-store the
-		// browser could keep the missing image pinned under this exact URL and
-		// no amount of re-fetching would ever show the real cover.
-		w.Header().Set("Cache-Control", "no-store")
-		response.NotFound(w, "cover not ready")
-
-		return
-	}
-
-	// Only the archive's actual chosen cover earns the long-lived immutable
-	// cache. Anything we clamped or fell back to is served no-store, so a
-	// client never pins the wrong image under its `?v=<cover_page>` URL once
-	// the real cover becomes available.
-	if coverPage == int(archive.CoverPage) {
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	} else {
-		w.Header().Set("Cache-Control", "no-store")
-	}
-
-	//nolint:gosec // G703: id is constrained to [A-Za-z0-9]+ by validArchiveID above, so path stays inside the cache root
-	http.ServeFile(w, r, path)
+	serveWorkCover(w, r, h.processor, id, int(archive.CoverPage), int(archive.PageCount))
 }
 
 // SetCoverRequest selects which page an archive's cover thumbnail is drawn
@@ -1522,9 +1420,8 @@ func (h *ArchiveHandler) GetPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	index, err := strconv.Atoi(chi.URLParam(r, "index"))
-	if err != nil || index < 0 {
-		response.BadRequest(w, "invalid page index")
+	index, ok := parseWorkPageIndex(w, r)
+	if !ok {
 		return
 	}
 
@@ -1533,24 +1430,7 @@ func (h *ArchiveHandler) GetPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if index >= int(archive.PageCount) {
-		response.NotFound(w, "page not found")
-		return
-	}
-
-	data, err := h.cache.GetPage(id, archive.FilePath, index)
-	if err != nil {
-		h.logger.Error("get page failed", "id", id, "index", index, "error", err)
-		response.InternalError(w, "failed to get page")
-
-		return
-	}
-
-	w.Header().Set("Content-Type", "image/webp")
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	w.WriteHeader(http.StatusOK)
-	//nolint:gosec // data is WebP image bytes decoded from the archive by the page cache, served with the explicit content type set above
-	_, _ = w.Write(data)
+	serveWorkPage(w, h.cache, h.logger, id, archive.FilePath, int(archive.PageCount), index)
 }
 
 // GetPageThumbnail godoc
@@ -1573,9 +1453,8 @@ func (h *ArchiveHandler) GetPageThumbnail(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	index, err := strconv.Atoi(chi.URLParam(r, "index"))
-	if err != nil || index < 0 {
-		response.BadRequest(w, "invalid page index")
+	index, ok := parseWorkPageIndex(w, r)
+	if !ok {
 		return
 	}
 
@@ -1584,26 +1463,7 @@ func (h *ArchiveHandler) GetPageThumbnail(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if index >= int(archive.PageCount) {
-		response.NotFound(w, "page not found")
-		return
-	}
-
-	path := h.processor.ThumbPath(id, index)
-	if path == "" {
-		// Same reasoning as GetCover's 404: this one is expected to stop being
-		// true once generation reaches this page, and a heuristically cached
-		// 404 under this unversioned URL would keep the thumbnail broken in that
-		// browser even after the file exists.
-		w.Header().Set("Cache-Control", "no-store")
-		response.NotFound(w, "thumbnail not ready")
-
-		return
-	}
-
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	//nolint:gosec // G703: id is constrained to [A-Za-z0-9]+ by validArchiveID above, so path stays inside the cache root
-	http.ServeFile(w, r, path)
+	serveWorkPageThumbnail(w, r, h.processor, id, int(archive.PageCount), index)
 }
 
 // GenerateThumbnails godoc
@@ -1682,63 +1542,5 @@ func (h *ArchiveHandler) StreamThumbnailEvents(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		response.InternalError(w, "streaming unsupported")
-		return
-	}
-
-	// Subscribe before reading the on-disk snapshot below so an event
-	// published in the gap between them can't be missed — worst case it's
-	// reported twice (once in the snapshot, once live), which is harmless.
-	ch, cancel := h.broadcaster.Subscribe(archive.ID)
-	defer cancel()
-
-	response.SSEHeaders(w)
-
-	pageCount := int(archive.PageCount)
-	allReady := true
-
-	for i := range pageCount {
-		if h.processor.ThumbPath(archive.ID, i) != "" {
-			_ = response.SSEEvent(w, "ready", map[string]int{sseIndexKey: i})
-		} else {
-			allReady = false
-		}
-	}
-
-	flusher.Flush()
-
-	if allReady {
-		_ = response.SSEEvent(w, "done", thumbnailDoneEvent{Done: true})
-
-		flusher.Flush()
-
-		return
-	}
-
-	ctx := r.Context()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case event, ok := <-ch:
-			if !ok {
-				return
-			}
-
-			if event.Done {
-				_ = response.SSEEvent(w, "done", thumbnailDoneEvent{Done: true, Error: event.Error})
-
-				flusher.Flush()
-
-				return
-			}
-
-			_ = response.SSEEvent(w, "ready", map[string]int{sseIndexKey: event.Index})
-
-			flusher.Flush()
-		}
-	}
+	streamWorkThumbnails(w, r, h.processor, h.broadcaster, archive.ID, int(archive.PageCount))
 }

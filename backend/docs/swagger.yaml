@@ -118,6 +118,8 @@ definitions:
         type: string
       id:
         type: string
+      imageset_count:
+        type: integer
       name:
         type: string
       previews:
@@ -708,6 +710,8 @@ definitions:
         type: string
       favorited_at:
         type: string
+      imageset_id:
+        type: string
       kind:
         type: string
       page_count:
@@ -740,6 +744,87 @@ definitions:
       indices:
         items:
           type: integer
+        type: array
+    type: object
+  handlers.ImagesetFacetsResponse:
+    properties:
+      artists:
+        items:
+          type: string
+        type: array
+      tags:
+        items:
+          type: string
+        type: array
+    type: object
+  handlers.ImagesetListResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/handlers.ImagesetResponse'
+        type: array
+      limit:
+        type: integer
+      page:
+        type: integer
+      total:
+        type: integer
+    type: object
+  handlers.ImagesetResponse:
+    properties:
+      artists:
+        items:
+          type: string
+        type: array
+      category:
+        type: string
+      characters:
+        items:
+          type: string
+        type: array
+      circles:
+        items:
+          type: string
+        type: array
+      cover_page:
+        type: integer
+      created_at:
+        type: string
+      id:
+        type: string
+      is_favorited:
+        type: boolean
+      language:
+        type: string
+      library_id:
+        type: string
+      page_count:
+        type: integer
+      parodies:
+        items:
+          type: string
+        type: array
+      progress:
+        $ref: '#/definitions/handlers.ProgressResponse'
+      rating:
+        type: integer
+      release_date:
+        type: string
+      summary:
+        type: string
+      tags:
+        items:
+          type: string
+        type: array
+      thumbs_ready:
+        type: boolean
+      title:
+        type: string
+      updated_at:
+        type: string
+      urls:
+        items:
+          $ref: '#/definitions/handlers.ArchiveURLResponse'
         type: array
     type: object
   handlers.JobSnapshot:
@@ -980,6 +1065,8 @@ definitions:
         type: string
       id:
         type: string
+      imageset_count:
+        type: integer
       name:
         type: string
       previews:
@@ -1032,6 +1119,15 @@ definitions:
       name:
         type: string
     type: object
+  handlers.SearchImagesetResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/handlers.ImagesetResponse'
+        type: array
+      total:
+        type: integer
+    type: object
   handlers.SearchResponse:
     properties:
       archives:
@@ -1044,6 +1140,8 @@ definitions:
         $ref: '#/definitions/handlers.SearchEntityResponse'
       circles:
         $ref: '#/definitions/handlers.SearchEntityResponse'
+      imagesets:
+        $ref: '#/definitions/handlers.SearchImagesetResponse'
       parodies:
         $ref: '#/definitions/handlers.SearchEntityResponse'
       tags:
@@ -1818,8 +1916,8 @@ paths:
       - admin
   /api/admin/libraries/{id}:
     delete:
-      description: Cascade-deletes every archive and audio work, and cached data belonging
-        to this library. Does not touch files on disk.
+      description: Cascade-deletes every archive, image set, and audio work, and cached
+        data belonging to this library. Does not touch files on disk.
       parameters:
       - description: Library ID
         in: path
@@ -1891,7 +1989,7 @@ paths:
   /api/admin/libraries/{id}/covers:
     post:
       description: Library-scoped counterpart to /api/admin/covers, which does the
-        same for every library at once.
+        same for every library at once. Archives and image sets are supported.
       parameters:
       - description: Library ID
         in: path
@@ -1913,7 +2011,7 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.Error'
-      summary: Enqueue cover generation for one library's archives
+      summary: Enqueue cover generation for one library's items
       tags:
       - admin
   /api/admin/libraries/{id}/scan:
@@ -5146,7 +5244,7 @@ paths:
       - circles
   /api/favorites/pages:
     get:
-      description: Newest first across both media. Items whose source has since shrunk
+      description: Newest first across all media. Items whose source has since shrunk
         past the index are omitted.
       parameters:
       - description: Page number (default 1)
@@ -5168,9 +5266,785 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.Error'
-      summary: List the current user's favorited archive pages and audio images
+      summary: List the current user's favorited archive pages, image-set pages, and
+        audio images
       tags:
       - favorites
+  /api/imagesets:
+    get:
+      parameters:
+      - description: Only this library; omit to list every accessible library
+        in: query
+        name: library_id
+        type: string
+      - description: Substring search (min 3 characters)
+        in: query
+        name: q
+        type: string
+      - default: 1
+        description: Page number (1-based)
+        in: query
+        name: page
+        type: integer
+      - default: 24
+        description: Items per page
+        in: query
+        name: limit
+        type: integer
+      - description: Sort order
+        in: query
+        name: sort
+        type: string
+      - collectionFormat: csv
+        description: Filter by artist
+        in: query
+        items:
+          type: string
+        name: artist
+        type: array
+      - collectionFormat: csv
+        description: Filter by tag
+        in: query
+        items:
+          type: string
+        name: tag
+        type: array
+      - description: Filter by rating (1-5)
+        in: query
+        name: rating
+        type: integer
+      - description: unread, in_progress, or completed
+        in: query
+        name: read_status
+        type: string
+      - description: Only favorites
+        in: query
+        name: favorites
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ImagesetListResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: List image sets
+      tags:
+      - imagesets
+  /api/imagesets/{id}:
+    delete:
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Also delete files from disk
+        in: query
+        name: delete_file
+        type: boolean
+      responses:
+        "204":
+          description: No Content
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Delete an image set
+      tags:
+      - imagesets
+    get:
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ImagesetResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Get an image set
+      tags:
+      - imagesets
+  /api/imagesets/{id}/cover:
+    get:
+      description: Serves the thumbnail for the image set's cover page. Callers should
+        include cover_page as a `v` query param to bust the long-lived cache when
+        the chosen page changes - the response itself ignores the query string.
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Cache-busting version - the image set's current cover_page
+        in: query
+        name: v
+        type: integer
+      produces:
+      - image/webp
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Get an image set cover
+      tags:
+      - imagesets
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Cover page
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.SetCoverRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ImagesetResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Set an image set cover
+      tags:
+      - imagesets
+  /api/imagesets/{id}/favorite:
+    delete:
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Unfavorite an image set
+      tags:
+      - imagesets
+    put:
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Favorite an image set
+      tags:
+      - imagesets
+  /api/imagesets/{id}/favorite-pages:
+    get:
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.FavoritePageIndicesResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: List favorited page indices for an image set
+      tags:
+      - imagesets
+  /api/imagesets/{id}/metadata:
+    post:
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ImagesetResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Refresh image set metadata
+      tags:
+      - imagesets
+  /api/imagesets/{id}/metadata/{source}:
+    post:
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Source name
+        in: path
+        name: source
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ImagesetResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Refresh image set metadata from a source
+      tags:
+      - imagesets
+  /api/imagesets/{id}/pages/{index}:
+    get:
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Page index (0-based)
+        in: path
+        name: index
+        required: true
+        type: integer
+      produces:
+      - image/webp
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Get an image set page
+      tags:
+      - imagesets
+  /api/imagesets/{id}/pages/{index}/favorite:
+    delete:
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Page index (0-based)
+        in: path
+        name: index
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Unfavorite one page of an image set
+      tags:
+      - imagesets
+    put:
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Page index (0-based)
+        in: path
+        name: index
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Favorite one page of an image set
+      tags:
+      - imagesets
+  /api/imagesets/{id}/pages/{index}/thumbnail:
+    get:
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Page index (0-based)
+        in: path
+        name: index
+        required: true
+        type: integer
+      produces:
+      - image/webp
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Get an image set page thumbnail
+      tags:
+      - imagesets
+  /api/imagesets/{id}/progress:
+    delete:
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Reset image set reading progress
+      tags:
+      - imagesets
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Progress
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpdateProgressRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ProgressResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Record image set reading progress
+      tags:
+      - imagesets
+  /api/imagesets/{id}/rating:
+    delete:
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Clear an image set rating
+      tags:
+      - imagesets
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Rating
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.SetRatingRequest'
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Rate an image set
+      tags:
+      - imagesets
+  /api/imagesets/{id}/reading-lists:
+    get:
+      description: Returns all of the caller's reading lists in creation order, each
+        flagged with whether this image set belongs to it. Answers 404 when the image
+        set does not exist or is outside the caller's library scope.
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ArchiveReadingListsResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: List the current user's reading lists for an image set
+      tags:
+      - imagesets
+  /api/imagesets/{id}/started:
+    put:
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Record that an image set started being read
+      tags:
+      - imagesets
+  /api/imagesets/{id}/thumbnails:
+    post:
+      description: Enqueues background generation of this image set's per-page thumbnails.
+        Safe to call repeatedly; a pending/running job is not duplicated. Returns
+        204 when all thumbnails are already ready.
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "202":
+          description: generation started
+        "204":
+          description: thumbnails already ready
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Trigger image set thumbnail generation
+      tags:
+      - imagesets
+  /api/imagesets/{id}/thumbnails/events:
+    get:
+      parameters:
+      - description: Image set ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - text/event-stream
+      responses:
+        "200":
+          description: OK
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Stream image set thumbnail events
+      tags:
+      - imagesets
+  /api/imagesets/facets:
+    get:
+      parameters:
+      - description: Only this library; omit to list every accessible library
+        in: query
+        name: library_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ImagesetFacetsResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: List image-set metadata facets
+      tags:
+      - imagesets
+  /api/imagesets/random:
+    get:
+      description: Returns the id of one image set matching the same filters as GET
+        /api/imagesets (minus page/limit/sort). Spans every library the caller may
+        access unless library_id is given.
+      parameters:
+      - description: Only this library; omit to list every accessible library
+        in: query
+        name: library_id
+        type: string
+      - description: Substring search (min 3 characters)
+        in: query
+        name: q
+        type: string
+      - collectionFormat: csv
+        description: Filter by artist name(s); image set must have all
+        in: query
+        items:
+          type: string
+        name: artist
+        type: array
+      - collectionFormat: csv
+        description: Filter by tag name(s); image set must have all
+        in: query
+        items:
+          type: string
+        name: tag
+        type: array
+      - description: Filter by the current user's rating (1-5)
+        in: query
+        name: rating
+        type: integer
+      - description: Filter by the current user's reading status (unread, in_progress,
+          completed)
+        in: query
+        name: read_status
+        type: string
+      - description: Only favorites
+        in: query
+        name: favorites
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.RandomItemResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Pick a random image set
+      tags:
+      - imagesets
+  /api/imagesets/sort-options:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.SortOptionResponse'
+            type: array
+      summary: List image-set sort options
+      tags:
+      - imagesets
   /api/libraries:
     get:
       produces:
@@ -5389,8 +6263,8 @@ paths:
   /api/reading-lists:
     get:
       description: Returns the caller's reading lists, oldest created first. Each
-        list carries the count of archives in libraries the caller can access and
-        up to four most recently added archive covers for thumbnails.
+        list carries the count of archives and image sets in libraries the caller
+        can access and up to four most recently added archive covers for thumbnails.
       produces:
       - application/json
       responses:
@@ -5441,8 +6315,8 @@ paths:
       - reading-lists
   /api/reading-lists/{id}:
     delete:
-      description: Deletes one of the caller's reading lists. Its archive memberships
-        are removed; the archives themselves are untouched.
+      description: Deletes one of the caller's reading lists. Its archive and image-set
+        memberships are removed; the works themselves are untouched.
       parameters:
       - description: Reading list ID
         in: path
@@ -5465,7 +6339,7 @@ paths:
       - reading-lists
     get:
       description: Returns one of the caller's reading lists with its visible archive
-        count.
+        and image-set counts.
       parameters:
       - description: Reading list ID
         in: path
@@ -5675,18 +6549,159 @@ paths:
       summary: Add an archive to a reading list
       tags:
       - reading-lists
+  /api/reading-lists/{id}/imagesets:
+    get:
+      description: Returns a page of the caller-owned list's image sets, newest added
+        first, with the same metadata, progress, favorite, and rating fields as other
+        image-set feeds. Image sets in libraries the caller cannot access are omitted.
+      parameters:
+      - description: Reading list ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - default: 1
+        description: Page number (1-based)
+        in: query
+        name: page
+        type: integer
+      - default: 24
+        description: Items per page
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ImagesetListResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: List image sets in a reading list
+      tags:
+      - reading-lists
+    post:
+      consumes:
+      - application/json
+      description: Adds the listed image sets to one of the caller's lists. Unresolved
+        ids are reported in "failed" rather than failing the request. A batch containing
+        an inaccessible image set fails the whole request with 403. Existing memberships
+        count as succeeded without changing added_at.
+      parameters:
+      - description: Reading list ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Image sets to add
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.AddReadingListArchivesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.BulkResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Add image sets to a reading list in bulk
+      tags:
+      - reading-lists
+  /api/reading-lists/{id}/imagesets/{imagesetId}:
+    delete:
+      description: Idempotently removes an image set from one of the caller's lists.
+        The image set itself is untouched; removing an absent membership is a no-op.
+      parameters:
+      - description: Reading list ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Image set ID
+        in: path
+        name: imagesetId
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Remove an image set from a reading list
+      tags:
+      - reading-lists
+    put:
+      description: Idempotently adds an accessible image set to one of the caller's
+        lists. Existing memberships keep their original added_at timestamp.
+      parameters:
+      - description: Reading list ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Image set ID
+        in: path
+        name: imagesetId
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Error'
+      summary: Add an image set to a reading list
+      tags:
+      - reading-lists
   /api/search:
     get:
       description: Substring match (min 3 characters - shorter values return every
-        category empty) over each category's name. Archives and voice works span every
-        library the caller may access unless `library_id` is given, in which case
-        both are scoped to it. Artist/tag/parody/circle/character are global entities
-        (not library-scoped), so those five categories search the whole install. Each
-        category is independently capped at `limit` and separately counted via its
-        `total`, for a "N more" affordance per category.
+        category empty) over each category's name. Archives, image sets, and voice
+        works span every library the caller may access unless `library_id` is given,
+        in which case all are scoped to it. Artist/tag/parody/circle/character are
+        global entities (not library-scoped), so those five categories search the
+        whole install. Each category is independently capped at `limit` and separately
+        counted via its `total`, for a "N more" affordance per category.
       parameters:
-      - description: Restrict archive and voice-work results to this library; omit
-          to search every accessible library
+      - description: Restrict archive, image-set, and voice-work results to this library;
+          omit to search every accessible library
         in: query
         name: library_id
         type: string
@@ -5715,8 +6730,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.Error'
-      summary: Search across archives, voice works, artists, tags, parodies, circles
-        and characters
+      summary: Search across archives, image sets, voice works, artists, tags, parodies,
+        circles and characters
       tags:
       - search
   /api/tags:

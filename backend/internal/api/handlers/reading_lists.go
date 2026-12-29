@@ -8,6 +8,7 @@ import (
 	"Shoka/internal/image"
 	"Shoka/internal/language"
 	"Shoka/internal/util"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -48,14 +49,15 @@ type ReadingListArchivePreview struct {
 	CoverPage int    `json:"cover_page"`
 }
 
-// ReadingListResponse is a user's reading list with its visible archive count.
+// ReadingListResponse is a user's reading list with its visible item counts.
 type ReadingListResponse struct {
-	ID           string                      `json:"id"`
-	Name         string                      `json:"name"`
-	ArchiveCount int64                       `json:"archive_count"`
-	CreatedAt    time.Time                   `json:"created_at"`
-	UpdatedAt    time.Time                   `json:"updated_at"`
-	Previews     []ReadingListArchivePreview `json:"previews,omitempty"`
+	ID            string                      `json:"id"`
+	Name          string                      `json:"name"`
+	ArchiveCount  int64                       `json:"archive_count"`
+	ImagesetCount int64                       `json:"imageset_count"`
+	CreatedAt     time.Time                   `json:"created_at"`
+	UpdatedAt     time.Time                   `json:"updated_at"`
+	Previews      []ReadingListArchivePreview `json:"previews,omitempty"`
 }
 
 // ReadingListCollectionResponse lists a user's reading lists.
@@ -97,13 +99,14 @@ func normalizeReadingListName(raw string) (string, string) {
 	return name, ""
 }
 
-func readingListResponse(id, name string, createdAt, updatedAt time.Time, count int64) ReadingListResponse {
+func readingListResponse(id, name string, createdAt, updatedAt time.Time, archiveCount, imagesetCount int64) ReadingListResponse {
 	return ReadingListResponse{
-		ID:           id,
-		Name:         name,
-		ArchiveCount: count,
-		CreatedAt:    createdAt,
-		UpdatedAt:    updatedAt,
+		ID:            id,
+		Name:          name,
+		ArchiveCount:  archiveCount,
+		ImagesetCount: imagesetCount,
+		CreatedAt:     createdAt,
+		UpdatedAt:     updatedAt,
 	}
 }
 
@@ -133,7 +136,7 @@ func (h *ReadingListHandler) ownedReadingList(w http.ResponseWriter, r *http.Req
 // ListReadingLists godoc
 //
 //	@Summary		List the current user's reading lists
-//	@Description	Returns the caller's reading lists, oldest created first. Each list carries the count of archives in libraries the caller can access and up to four most recently added archive covers for thumbnails.
+//	@Description	Returns the caller's reading lists, oldest created first. Each list carries the count of archives and image sets in libraries the caller can access and up to four most recently added archive covers for thumbnails.
 //	@Tags			reading-lists
 //	@Produce		json
 //	@Success		200	{object}	ReadingListCollectionResponse
@@ -175,7 +178,7 @@ func (h *ReadingListHandler) ListReadingLists(w http.ResponseWriter, r *http.Req
 
 	items := make([]ReadingListResponse, 0, len(rows))
 	for _, row := range rows {
-		item := readingListResponse(row.ID, row.Name, row.CreatedAt, row.UpdatedAt, row.ArchiveCount)
+		item := readingListResponse(row.ID, row.Name, row.CreatedAt, row.UpdatedAt, row.ArchiveCount, row.ImagesetCount)
 		item.Previews = previewsByList[row.ID]
 		items = append(items, item)
 	}
@@ -236,13 +239,13 @@ func (h *ReadingListHandler) CreateReadingList(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	response.JSON(w, http.StatusCreated, readingListResponse(row.ID, row.Name, row.CreatedAt, row.UpdatedAt, 0))
+	response.JSON(w, http.StatusCreated, readingListResponse(row.ID, row.Name, row.CreatedAt, row.UpdatedAt, 0, 0))
 }
 
 // GetReadingList godoc
 //
 //	@Summary		Get a reading list
-//	@Description	Returns one of the caller's reading lists with its visible archive count.
+//	@Description	Returns one of the caller's reading lists with its visible archive and image-set counts.
 //	@Tags			reading-lists
 //	@Produce		json
 //	@Param			id	path		string	true	"Reading list ID"
@@ -256,7 +259,7 @@ func (h *ReadingListHandler) GetReadingList(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	response.JSON(w, http.StatusOK, readingListResponse(row.ID, row.Name, row.CreatedAt, row.UpdatedAt, row.ArchiveCount))
+	response.JSON(w, http.StatusOK, readingListResponse(row.ID, row.Name, row.CreatedAt, row.UpdatedAt, row.ArchiveCount, row.ImagesetCount))
 }
 
 // RenameReadingList godoc
@@ -323,13 +326,13 @@ func (h *ReadingListHandler) RenameReadingList(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	response.JSON(w, http.StatusOK, readingListResponse(row.ID, row.Name, row.CreatedAt, row.UpdatedAt, row.ArchiveCount))
+	response.JSON(w, http.StatusOK, readingListResponse(row.ID, row.Name, row.CreatedAt, row.UpdatedAt, row.ArchiveCount, row.ImagesetCount))
 }
 
 // DeleteReadingList godoc
 //
 //	@Summary		Delete a reading list
-//	@Description	Deletes one of the caller's reading lists. Its archive memberships are removed; the archives themselves are untouched.
+//	@Description	Deletes one of the caller's reading lists. Its archive and image-set memberships are removed; the works themselves are untouched.
 //	@Tags			reading-lists
 //	@Param			id	path	string	true	"Reading list ID"
 //	@Success		204
@@ -512,28 +515,7 @@ func (h *ReadingListHandler) readingListArchiveResponses(
 //	@Failure		500	{object}	response.Error
 //	@Router			/api/reading-lists/{id}/archives/{archiveId} [put]
 func (h *ReadingListHandler) AddArchiveToReadingList(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	archiveID := chi.URLParam(r, "archiveId")
-
-	if _, ok := h.ownedReadingList(w, r, id); !ok {
-		return
-	}
-
-	if _, ok := loadScopedArchiveForRequest(h.queries, w, r, h.logger, archiveID); !ok {
-		return
-	}
-
-	if err := h.queries.AddArchiveToReadingList(r.Context(), sqlc.AddArchiveToReadingListParams{
-		ListID:    id,
-		ArchiveID: archiveID,
-	}); err != nil {
-		h.logger.Error("add archive to reading list failed", "list_id", id, "archive_id", archiveID, "error", err)
-		response.InternalError(w, "failed to add archive to reading list")
-
-		return
-	}
-
-	response.NoContent(w)
+	h.addWorkMembership(w, r, h.archiveMembershipSpec())
 }
 
 // RemoveArchiveFromReadingList godoc
@@ -548,24 +530,37 @@ func (h *ReadingListHandler) AddArchiveToReadingList(w http.ResponseWriter, r *h
 //	@Failure		500	{object}	response.Error
 //	@Router			/api/reading-lists/{id}/archives/{archiveId} [delete]
 func (h *ReadingListHandler) RemoveArchiveFromReadingList(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	archiveID := chi.URLParam(r, "archiveId")
+	h.removeWorkMembership(w, r, h.archiveMembershipSpec())
+}
 
-	if _, ok := h.ownedReadingList(w, r, id); !ok {
-		return
+func (h *ReadingListHandler) archiveMembershipSpec() membershipSpec {
+	return membershipSpec{
+		itemParam:     "archiveId",
+		itemLogKey:    "archive_id",
+		itemNoun:      "archive",
+		ensureVisible: h.archiveMembershipVisible,
+		add:           h.addArchiveMembership,
+		remove:        h.removeArchiveMembership,
 	}
+}
 
-	if err := h.queries.RemoveArchiveFromReadingList(r.Context(), sqlc.RemoveArchiveFromReadingListParams{
-		ListID:    id,
-		ArchiveID: archiveID,
-	}); err != nil {
-		h.logger.Error("remove archive from reading list failed", "list_id", id, "archive_id", archiveID, "error", err)
-		response.InternalError(w, "failed to remove archive from reading list")
+func (h *ReadingListHandler) archiveMembershipVisible(w http.ResponseWriter, r *http.Request, id string) bool {
+	_, ok := loadScopedArchiveForRequest(h.queries, w, r, h.logger, id)
+	return ok
+}
 
-		return
-	}
+func (h *ReadingListHandler) addArchiveMembership(ctx context.Context, listID, itemID string) error {
+	return h.queries.AddArchiveToReadingList(ctx, sqlc.AddArchiveToReadingListParams{
+		ListID:    listID,
+		ArchiveID: itemID,
+	})
+}
 
-	response.NoContent(w)
+func (h *ReadingListHandler) removeArchiveMembership(ctx context.Context, listID, itemID string) error {
+	return h.queries.RemoveArchiveFromReadingList(ctx, sqlc.RemoveArchiveFromReadingListParams{
+		ListID:    listID,
+		ArchiveID: itemID,
+	})
 }
 
 // AddArchivesToReadingList godoc
@@ -584,75 +579,7 @@ func (h *ReadingListHandler) RemoveArchiveFromReadingList(w http.ResponseWriter,
 //	@Failure		500		{object}	response.Error
 //	@Router			/api/reading-lists/{id}/archives [post]
 func (h *ReadingListHandler) AddArchivesToReadingList(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-
-	var body AddReadingListArchivesRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		response.BadRequest(w, "invalid request body")
-		return
-	}
-
-	ids, err := normalizeBulkIDs(body.IDs)
-	if err != nil {
-		response.BadRequest(w, err.Error())
-		return
-	}
-
-	if _, ok := h.ownedReadingList(w, r, id); !ok {
-		return
-	}
-
-	rows, err := h.queries.GetArchivesByIDs(r.Context(), ids)
-	if err != nil {
-		h.logger.Error("get archives by ids failed", "error", err)
-		response.InternalError(w, "failed to load archives")
-
-		return
-	}
-
-	scope := auth.LibraryScopeFromContext(r.Context())
-	for _, row := range rows {
-		if !scope.Allows(row.LibraryID) {
-			response.Forbidden(w, "no access to one or more archives")
-			return
-		}
-	}
-
-	found := make(map[string]bool, len(rows))
-	for _, row := range rows {
-		found[row.ID] = true
-	}
-
-	failed := make([]BulkFailure, 0)
-
-	for _, archiveID := range ids {
-		if !found[archiveID] {
-			failed = append(failed, BulkFailure{ID: archiveID, Error: "archive not found"})
-		}
-	}
-
-	existing := make([]string, 0, len(rows))
-	for _, row := range rows {
-		existing = append(existing, row.ID)
-	}
-
-	if len(existing) > 0 {
-		if err := h.queries.AddArchivesToReadingList(r.Context(), sqlc.AddArchivesToReadingListParams{
-			ListID: id,
-			Ids:    existing,
-		}); err != nil {
-			h.logger.Error("add archives to reading list failed", "list_id", id, "error", err)
-			response.InternalError(w, "failed to add archives to reading list")
-
-			return
-		}
-	}
-
-	response.JSON(w, http.StatusOK, BulkResult{
-		Requested: len(ids),
-		Succeeded: len(existing),
-		Failed:    failed,
-	})
+	h.addBulkToReadingList(w, r, h.archivesBulkSpec())
 }
 
 // GetArchiveReadingLists godoc
@@ -688,7 +615,7 @@ func (h *ReadingListHandler) GetArchiveReadingLists(w http.ResponseWriter, r *ht
 	items := make([]ArchiveReadingListResponse, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, ArchiveReadingListResponse{
-			ReadingListResponse: readingListResponse(row.ID, row.Name, row.CreatedAt, row.UpdatedAt, row.ArchiveCount),
+			ReadingListResponse: readingListResponse(row.ID, row.Name, row.CreatedAt, row.UpdatedAt, row.ArchiveCount, row.ImagesetCount),
 			Contains:            row.ContainsArchive,
 		})
 	}

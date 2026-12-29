@@ -213,14 +213,13 @@ func DeleteAudio(ctx context.Context, q *sqlc.Queries, db *sql.DB, id string) er
 
 // DeleteLibrary removes a library and, inside the same transaction, subtracts
 // each of its archives' and audio works' contribution from every taxonomy
-// counter. The rows themselves go with the library (library_id cascades), so
-// their counters have to be read before that delete, exactly as in
-// DeleteArchive. Returns the ids that went with the library, so callers can
-// evict their caches after the commit.
-func DeleteLibrary(ctx context.Context, q *sqlc.Queries, db *sql.DB, id string) (archiveIDs, audioIDs []string, err error) {
+// counter. Image sets carry no taxonomy counters and just cascade away.
+// Returns the ids that went with the library, so callers can evict their
+// caches after the commit.
+func DeleteLibrary(ctx context.Context, q *sqlc.Queries, db *sql.DB, id string) (archiveIDs, imagesetIDs, audioIDs []string, err error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, nil, fmt.Errorf("begin transaction: %w", err)
+		return nil, nil, nil, fmt.Errorf("begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }() // no-op once committed
 
@@ -228,35 +227,40 @@ func DeleteLibrary(ctx context.Context, q *sqlc.Queries, db *sql.DB, id string) 
 
 	archiveIDs, err = qtx.ListArchiveIDsByLibrary(ctx, id)
 	if err != nil {
-		return nil, nil, fmt.Errorf("list archives of library %s: %w", id, err)
+		return nil, nil, nil, fmt.Errorf("list archives of library %s: %w", id, err)
 	}
 
 	for _, archiveID := range archiveIDs {
 		if err := metadata.ClearRelationCounts(ctx, qtx, archiveID); err != nil {
-			return nil, nil, fmt.Errorf("clear counts of archive %s: %w", archiveID, err)
+			return nil, nil, nil, fmt.Errorf("clear counts of archive %s: %w", archiveID, err)
 		}
+	}
+
+	imagesetIDs, err = qtx.ListImagesetIDsByLibrary(ctx, id)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("list image sets of library %s: %w", id, err)
 	}
 
 	audioIDs, err = qtx.ListAudioIDsByLibrary(ctx, id)
 	if err != nil {
-		return nil, nil, fmt.Errorf("list audio of library %s: %w", id, err)
+		return nil, nil, nil, fmt.Errorf("list audio of library %s: %w", id, err)
 	}
 
 	for _, audioID := range audioIDs {
 		if err := metadata.ClearAudioRelationCounts(ctx, qtx, audioID); err != nil {
-			return nil, nil, fmt.Errorf("clear counts of audio %s: %w", audioID, err)
+			return nil, nil, nil, fmt.Errorf("clear counts of audio %s: %w", audioID, err)
 		}
 	}
 
 	if err := qtx.DeleteLibrary(ctx, id); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	if err := tx.Commit(); err != nil {
-		return nil, nil, fmt.Errorf("commit transaction: %w", err)
+		return nil, nil, nil, fmt.Errorf("commit transaction: %w", err)
 	}
 
-	return archiveIDs, audioIDs, nil
+	return archiveIDs, imagesetIDs, audioIDs, nil
 }
 
 // GetArchiveMetadata loads an archive and its complete metadata: the

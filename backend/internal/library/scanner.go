@@ -27,6 +27,126 @@ type scannedArchive struct {
 	isDir       bool
 }
 
+func walkAccessError(path, root string, err error, log *slog.Logger, onSkipped func(path string)) error {
+	if path == root {
+		return fmt.Errorf("walk library root: %w", err)
+	}
+
+	log.Warn("could not access path", "path", path, "error", err)
+
+	if onSkipped != nil {
+		onSkipped(path)
+	}
+
+	return nil
+}
+
+func isHiddenWorkPath(path, root string, d fs.DirEntry, allowHiddenRoot bool) bool {
+	return d.Name() != "" && strings.HasPrefix(d.Name(), ".") && (!allowHiddenRoot || path != root)
+}
+
+func walkWorkFiles(
+	root string,
+	extensions []string,
+	allowHiddenRoot, skipHiddenFiles bool,
+	log *slog.Logger,
+	onSkipped func(path string),
+	visit func(path string, info fs.FileInfo),
+) error {
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return walkAccessError(path, root, err, log, onSkipped)
+		}
+
+		hidden := isHiddenWorkPath(path, root, d, allowHiddenRoot)
+
+		if d.IsDir() {
+			if hidden {
+				return filepath.SkipDir
+			}
+
+			return nil
+		}
+
+		if hidden && skipHiddenFiles {
+			return nil
+		}
+
+		if !slices.Contains(extensions, strings.ToLower(filepath.Ext(path))) {
+			return nil
+		}
+
+		info, err := d.Info()
+		if err != nil {
+			log.Warn("could not stat file", "path", path, "error", err)
+
+			if onSkipped != nil {
+				onSkipped(path)
+			}
+
+			return nil
+		}
+
+		visit(path, info)
+
+		return nil
+	})
+}
+
+func scanLooseWorkFolders[T any](
+	root string,
+	log *slog.Logger,
+	inspect func(path string) (T, bool, error),
+) (map[string]T, map[string]struct{}, error) {
+	found := make(map[string]T)
+	skipped := make(map[string]struct{})
+
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+
+		path := filepath.Join(root, entry.Name())
+
+		value, ok, err := inspect(path)
+		if err != nil {
+			log.Warn("could not inspect loose folder", "path", path, "error", err)
+			skipped[path] = struct{}{}
+
+			continue
+		}
+
+		if !ok {
+			continue
+		}
+
+		found[path] = value
+	}
+
+	return found, skipped, nil
+}
+
+func pathCoveredBySkipped(skipped map[string]struct{}, path string) bool {
+	if _, ok := skipped[path]; ok {
+		return true
+	}
+
+	separator := string(os.PathSeparator)
+
+	for skippedPath := range skipped {
+		if strings.HasPrefix(path, skippedPath+separator) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // JobQueue is the slice of the job queue the scanner needs. Enqueue always
 // adds a job; EnqueueOnce skips the enqueue when an identical job (same
 // type and payload) is already pending or running.
@@ -110,40 +230,8 @@ func (s *ArchiveScanner) Scan(ctx context.Context, lib sqlc.Library) error {
 
 // walk() recursively walks a directory and adds any archive files it finds to the found map.
 func (s *ArchiveScanner) walk(_ context.Context, root string, found map[string]scannedArchive) error {
-	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if path == root {
-				return fmt.Errorf("walk library root: %w", err)
-			}
-
-			s.log.Warn("could not access path", "path", path, "error", err)
-
-			return nil
-		}
-
-		// skip hidden directories (e.g. .DS_Store folders, .git)
-		if d.IsDir() && len(d.Name()) > 0 && d.Name()[0] == '.' {
-			return filepath.SkipDir
-		}
-
-		if d.IsDir() {
-			return nil
-		}
-
-		ext := strings.ToLower(filepath.Ext(path))
-		if !slices.Contains(supportedExtensions, ext) {
-			return nil
-		}
-
-		info, err := d.Info()
-		if err != nil {
-			s.log.Warn("could not stat file", "path", path, "error", err)
-			return nil
-		}
-
+	return walkWorkFiles(root, supportedExtensions, false, false, s.log, nil, func(path string, info fs.FileInfo) {
 		found[path] = scannedArchive{fingerprint: archive.Fingerprint{Size: info.Size(), ModTime: info.ModTime()}}
-
-		return nil
 	})
 }
 
@@ -152,37 +240,10 @@ func (s *ArchiveScanner) walk(_ context.Context, root string, found map[string]s
 // skipped so a transient error does not remove their existing archive rows; a
 // root read error is returned.
 func (s *ArchiveScanner) scanLooseFolders(root string) (map[string]scannedArchive, map[string]struct{}, error) {
-	found := make(map[string]scannedArchive)
-	skipped := make(map[string]struct{})
-
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
-			continue
-		}
-
-		path := filepath.Join(root, entry.Name())
-
+	return scanLooseWorkFolders(root, s.log, func(path string) (scannedArchive, bool, error) {
 		state, ok, err := archive.InspectLooseFolder(path)
-		if err != nil {
-			s.log.Warn("could not inspect loose folder", "path", path, "error", err)
-			skipped[path] = struct{}{}
-
-			continue
-		}
-
-		if !ok {
-			continue
-		}
-
-		found[path] = scannedArchive{fingerprint: state, isDir: true}
-	}
-
-	return found, skipped, nil
+		return scannedArchive{fingerprint: state, isDir: true}, ok, err
+	})
 }
 
 // process() processes the found files, adding, updating or removing them.
@@ -227,7 +288,7 @@ func (s *ArchiveScanner) process(ctx context.Context, lib sqlc.Library, found ma
 
 	for path, record := range inDB {
 		if _, exists := found[path]; !exists {
-			if _, skip := skipped[path]; skip {
+			if pathCoveredBySkipped(skipped, path) {
 				continue
 			}
 

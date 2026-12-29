@@ -1,6 +1,6 @@
-// Package metadata defines the metadata sources that enrich an archive
+// Package metadata defines the metadata sources that enrich a work
 // (ComicInfo, filename parsing, gallery APIs) plus the pipeline that runs
-// them by priority and merges their results into the archive's own tables.
+// them by priority and merges their results into the work's own tables.
 package metadata
 
 import (
@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Result holds all metadata that can be collected for an archive.
+// Result holds all metadata that can be collected for a work.
 type Result struct {
 	Title       *string    `json:"title"`
 	Summary     *string    `json:"summary"`
@@ -34,9 +34,9 @@ type Result struct {
 	URLs []string `json:"urls"`
 }
 
-// Input is what every source receives to identify the archive.
+// Input is what every source receives to identify the work.
 type Input struct {
-	ArchiveID string
+	WorkID    string
 	LibraryID string
 	FilePath  string
 	Title     string // filename-derived title, useful for search-based sources
@@ -114,6 +114,22 @@ type RemoteSource interface {
 	FetchByID(ctx context.Context, input Input, id string) (*Result, error)
 }
 
+// normalizeMetadataRelations resolves artist aliases and canonicalizes tag
+// names before metadata is persisted.
+func normalizeMetadataRelations(ctx context.Context, qtx *sqlc.Queries, result *Result) (artists, tags []string, err error) {
+	artists, err = resolveArtistAliases(ctx, qtx, result.Artists)
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolve artist aliases: %w", err)
+	}
+
+	tags, err = canonicalizeTagNames(ctx, qtx, result.Tags)
+	if err != nil {
+		return nil, nil, fmt.Errorf("canonicalize tags: %w", err)
+	}
+
+	return artists, tags, nil
+}
+
 // ApplyMetadata writes result into the archive's metadata tables in a single
 // transaction: the flat archive columns are overwritten outright, while each
 // relational field (artists, circles, tags, parodies, characters, and urls)
@@ -147,22 +163,9 @@ func ApplyMetadata(ctx context.Context, queries *sqlc.Queries, db *sql.DB, archi
 		return fmt.Errorf("update archive metadata: %w", err)
 	}
 
-	// A submitted artist spelling may only match an alias; resolve those to
-	// the owning artist's canonical name before the relation reconciler
-	// upserts, so an alias never spawns a duplicate artist row.
-	artists := result.Artists
-	if artists != nil {
-		resolved, err := resolveArtistAliases(ctx, qtx, artists)
-		if err != nil {
-			return fmt.Errorf("resolve artist aliases: %w", err)
-		}
-
-		artists = resolved
-	}
-
-	tags, err := canonicalizeTagNames(ctx, qtx, result.Tags)
+	artists, tags, err := normalizeMetadataRelations(ctx, qtx, result)
 	if err != nil {
-		return fmt.Errorf("canonicalize tags: %w", err)
+		return err
 	}
 
 	relations := []struct {

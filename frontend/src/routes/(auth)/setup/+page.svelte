@@ -13,8 +13,9 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { FolderOpen } from '@lucide/svelte';
+	import { jsonOr } from '$lib/api';
 	import { signupSchema } from '$lib/schemas/signup';
-	import { firstArchiveLibrary } from '$lib/types';
+	import { firstArchiveLibrary, libraryTypeLabel } from '$lib/types';
 	import type { ArchiveListResponse } from '$lib/types';
 	import type { PageData } from './$types';
 
@@ -33,10 +34,6 @@
 	const STEPS = ['Account', 'Library', 'First scan'] as const;
 
 	// Step 2 — library form.
-	function typeLabel(type: string) {
-		return type.charAt(0).toUpperCase() + type.slice(1);
-	}
-
 	const DEFAULT_TYPE = 'doujinshi';
 
 	function defaultType() {
@@ -52,7 +49,7 @@
 	let libraryType = $state(defaultType());
 	let path = $state('');
 	let browseOpen = $state(false);
-	const libraryTypeLabel = $derived(typeLabel(libraryType));
+	const selectedTypeLabel = $derived(libraryTypeLabel(libraryType));
 
 	// Step 3 — poll until the initial scan attempt has been stamped, then read
 	// the archive count once. Only a doujinshi library has an archive count;
@@ -69,8 +66,8 @@
 	$effect(() => {
 		if (step !== 3 || !scanDone || archiveCount !== null || !archiveLibrary) return;
 		fetch(`/api/archives?library_id=${archiveLibrary.id}&limit=1`)
-			.then((r) => (r.ok ? r.json() : null))
-			.then((b: ArchiveListResponse | null) => {
+			.then((r) => jsonOr<ArchiveListResponse | null>(r, null))
+			.then((b) => {
 				if (b) archiveCount = b.total;
 			});
 	});
@@ -153,7 +150,7 @@
 				<Card.Header>
 					<Card.Title>Add your first library</Card.Title>
 					<Card.Description>
-						Shoka will scan this folder for archives and keep watching it for changes.
+						Shoka will scan this folder for items and keep watching it for changes.
 					</Card.Description>
 				</Card.Header>
 				<Card.Content>
@@ -206,16 +203,16 @@
 								<Field.Label for="setup-library-type">Content type</Field.Label>
 								<Select.Root type="single" name="type" bind:value={libraryType}>
 									<Select.Trigger id="setup-library-type" class="w-full">
-										{libraryTypeLabel}
+										{selectedTypeLabel}
 									</Select.Trigger>
 									<Select.Content>
 										{#each data.libraryTypes as type (type.type)}
 											<Select.Item
 												value={type.type}
-												label={typeLabel(type.type)}
+												label={libraryTypeLabel(type.type)}
 												disabled={!type.supported}
 											>
-												{typeLabel(type.type)}{!type.supported ? ' (coming soon)' : ''}
+												{libraryTypeLabel(type.type)}{!type.supported ? ' (coming soon)' : ''}
 											</Select.Item>
 										{/each}
 									</Select.Content>

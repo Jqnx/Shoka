@@ -1,6 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import { errorMessage } from '$lib/server/api';
+import { errorMessage, jsonOr } from '$lib/server/api';
 import { guard } from '$lib/server/guard';
 import { can } from '$lib/auth/permissions';
 import { loadAudioSections } from '$lib/server/audio-sections';
@@ -39,7 +39,7 @@ export const load: PageServerLoad = async ({ fetch, params, url, locals, parent 
 	const data: ArchiveListResponse = await archivesRes.json();
 	// The merge picker is optional UI; a missing or failed list must not fail
 	// the page.
-	const allArtists: Artist[] = allArtistsRes?.ok ? await allArtistsRes.json() : [];
+	const allArtists = allArtistsRes ? await jsonOr<Artist[]>(allArtistsRes, []) : [];
 
 	// Only trust a `from` that points back into the artist listing; anything
 	// else would make the back link leave the section. Matching the whole

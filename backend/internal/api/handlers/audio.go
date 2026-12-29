@@ -435,15 +435,7 @@ func (h *AudioHandler) GetRandomAudio(w http.ResponseWriter, r *http.Request) {
 //	@Success		200	{array}		SortOptionResponse
 //	@Router			/api/audio/sort-options [get]
 func (h *AudioHandler) GetAudioSortOptions(w http.ResponseWriter, _ *http.Request) {
-	items := make([]SortOptionResponse, 0, len(database.AudioSortOptions))
-	for _, opt := range database.AudioSortOptions {
-		items = append(items, SortOptionResponse{
-			Value:       opt.Value,
-			DisplayName: opt.DisplayName,
-		})
-	}
-
-	response.JSON(w, http.StatusOK, items)
+	response.JSON(w, http.StatusOK, sortOptionResponses(database.AudioSortOptions))
 }
 
 // playStatusParam validates the play_status query param. Anything but the
@@ -1666,7 +1658,7 @@ func (h *AudioHandler) AddFavoriteImage(w http.ResponseWriter, r *http.Request) 
 //	@Failure		404	{object}	response.Error
 //	@Failure		500	{object}	response.Error
 //	@Router			/api/audio/{id}/images/{index}/favorite [delete]
-func (h *AudioHandler) RemoveFavoriteImage(w http.ResponseWriter, r *http.Request) { //nolint:dupl // same flow as the archive page-favorite handler; the typed queries differ
+func (h *AudioHandler) RemoveFavoriteImage(w http.ResponseWriter, r *http.Request) {
 	audio, index, ok := h.favoriteAudioImageTarget(w, r)
 	if !ok {
 		return
@@ -1697,30 +1689,21 @@ func (h *AudioHandler) RemoveFavoriteImage(w http.ResponseWriter, r *http.Reques
 //	@Failure		500	{object}	response.Error
 //	@Router			/api/audio/{id}/favorite-images [get]
 func (h *AudioHandler) GetFavoriteImageIndices(w http.ResponseWriter, r *http.Request) {
-	audio, ok := h.loadScopedAudio(w, r, chi.URLParam(r, "id"))
-	if !ok {
-		return
-	}
+	h.favoriteIndexOps().respond(w, r, h.logger,
+		"get favorite image indices failed", "failed to get favorite images")
+}
 
-	rows, err := h.queries.GetFavoriteAudioImageIndices(r.Context(),
-		sqlc.GetFavoriteAudioImageIndicesParams{
-			AudioID: audio.ID,
-			Uid:     auth.UserIDFromContext(r.Context()),
-		})
-	if err != nil {
-		h.logger.Error("get favorite image indices failed", "id", audio.ID, "error", err)
-		response.InternalError(w, "failed to get favorite images")
-
-		return
-	}
-
-	indices := make([]int32, len(rows))
-	for i, index := range rows {
-		//nolint:gosec // image_index is CHECK (image_index >= 0) and bounded by the work's image count
-		indices[i] = int32(index)
-	}
-
-	response.JSON(w, http.StatusOK, AudioImageFavoriteIndicesResponse{Indices: indices})
+func (h *AudioHandler) favoriteIndexOps() favoriteIndexOps {
+	return newFavoriteIndexOps(
+		func(w http.ResponseWriter, r *http.Request) (sqlc.Audio, bool) {
+			return h.loadScopedAudio(w, r, chi.URLParam(r, "id"))
+		},
+		func(audio sqlc.Audio) string { return audio.ID },
+		h.queries.GetFavoriteAudioImageIndices,
+		func(workID, userID string) sqlc.GetFavoriteAudioImageIndicesParams {
+			return sqlc.GetFavoriteAudioImageIndicesParams{AudioID: workID, Uid: userID}
+		},
+	)
 }
 
 // MarkStarted godoc

@@ -90,7 +90,7 @@ func (h *MetadataHandler) FetchMetadata(w http.ResponseWriter, r *http.Request) 
 	}
 
 	result, err := h.pipeline.Run(r.Context(), metadata.Input{
-		ArchiveID: archive.ID,
+		WorkID:    archive.ID,
 		LibraryID: archive.LibraryID,
 		FilePath:  archive.FilePath,
 		Title:     archive.Title,
@@ -129,7 +129,7 @@ func (h *MetadataHandler) FetchMetadataFromSource(w http.ResponseWriter, r *http
 	}
 
 	result, err := h.pipeline.FetchWithSource(r.Context(), sourceName, metadata.Input{
-		ArchiveID: archive.ID,
+		WorkID:    archive.ID,
 		LibraryID: archive.LibraryID,
 		FilePath:  archive.FilePath,
 		Title:     archive.Title,
@@ -312,7 +312,7 @@ func (h *MetadataHandler) SearchMetadataSource(w http.ResponseWriter, r *http.Re
 	}
 
 	results, err := h.pipeline.SearchWithSource(r.Context(), sourceName, metadata.Input{
-		ArchiveID: archive.ID,
+		WorkID:    archive.ID,
 		LibraryID: archive.LibraryID,
 		FilePath:  archive.FilePath,
 		Title:     query,
@@ -361,7 +361,7 @@ func (h *MetadataHandler) ApplyMetadataFromSource(w http.ResponseWriter, r *http
 	}
 
 	result, err := h.pipeline.FetchFromSourceByID(r.Context(), sourceName, metadata.Input{
-		ArchiveID: archive.ID,
+		WorkID:    archive.ID,
 		LibraryID: archive.LibraryID,
 		FilePath:  archive.FilePath,
 		Title:     archive.Title,

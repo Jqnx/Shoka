@@ -1,7 +1,7 @@
 import { error, fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import type { Library, LibrarySource } from '$lib/types';
-import { errorMessage } from '$lib/server/api';
+import { errorMessage, jsonOr } from '$lib/server/api';
 import { guard } from '$lib/server/guard';
 import { can } from '$lib/auth/permissions';
 
@@ -13,11 +13,11 @@ export const load: PageServerLoad = async ({ fetch, params, locals }) => {
 		fetch(`/api/admin/libraries/${params.id}/sources`)
 	]);
 
-	const libraries: Library[] = librariesRes.ok ? await librariesRes.json() : [];
+	const libraries = await jsonOr<Library[]>(librariesRes, []);
 	const library = libraries.find((l) => l.id === params.id);
 	if (!library) error(404, 'Library not found');
 
-	const sources: LibrarySource[] = sourcesRes.ok ? await sourcesRes.json() : [];
+	const sources = await jsonOr<LibrarySource[]>(sourcesRes, []);
 
 	return { library, sources };
 };

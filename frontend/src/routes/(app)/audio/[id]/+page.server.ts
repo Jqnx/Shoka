@@ -1,6 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import { errorMessage } from '$lib/server/api';
+import { errorMessage, jsonOr } from '$lib/server/api';
 import { guard } from '$lib/server/guard';
 import type { ArchiveLanguage, Artist, Audio, Circle, Tag, VoiceActor } from '$lib/types';
 
@@ -19,11 +19,11 @@ export const load: PageServerLoad = async ({ fetch, params }) => {
 	if (!audioRes.ok) error(500, 'Failed to load audio');
 
 	const audio: Audio = await audioRes.json();
-	const allArtists: Artist[] = artistsRes.ok ? await artistsRes.json() : [];
-	const allTags: Tag[] = tagsRes.ok ? await tagsRes.json() : [];
-	const allCircles: Circle[] = circlesRes.ok ? await circlesRes.json() : [];
-	const allVoiceActors: VoiceActor[] = voiceActorsRes.ok ? await voiceActorsRes.json() : [];
-	const languages: ArchiveLanguage[] = languagesRes.ok ? await languagesRes.json() : [];
+	const allArtists = await jsonOr<Artist[]>(artistsRes, []);
+	const allTags = await jsonOr<Tag[]>(tagsRes, []);
+	const allCircles = await jsonOr<Circle[]>(circlesRes, []);
+	const allVoiceActors = await jsonOr<VoiceActor[]>(voiceActorsRes, []);
+	const languages = await jsonOr<ArchiveLanguage[]>(languagesRes, []);
 
 	return { audio, allArtists, allTags, allCircles, allVoiceActors, languages };
 };

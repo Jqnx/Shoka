@@ -4,7 +4,7 @@ import { APIError } from 'better-auth';
 import { setError, superValidate } from 'sveltekit-superforms';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { auth } from '$lib/server/auth';
-import { errorMessage } from '$lib/server/api';
+import { errorMessage, jsonOr } from '$lib/server/api';
 import { guard } from '$lib/server/guard';
 import { userCount } from '$lib/server/first-run';
 import { can } from '$lib/auth/permissions';
@@ -20,8 +20,8 @@ export const load: PageServerLoad = async ({ locals, fetch }) => {
 			fetch('/api/libraries'),
 			fetch('/api/libraries/types')
 		]);
-		const libraries: Library[] = librariesRes.ok ? await librariesRes.json() : [];
-		const libraryTypes: LibraryType[] = typesRes.ok ? await typesRes.json() : [];
+		const libraries = await jsonOr<Library[]>(librariesRes, []);
+		const libraryTypes = await jsonOr<LibraryType[]>(typesRes, []);
 
 		return {
 			user: locals.user,

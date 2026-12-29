@@ -1,3 +1,5 @@
+import { workKinds, type WorkKind } from './workKind';
+
 export type Progress = {
 	current_page: number;
 	last_read: string;
@@ -49,12 +51,56 @@ export type Archive = {
 
 export type ArchiveSourceLink = { source: string; url: string };
 
+export type Imageset = {
+	id: string;
+	library_id: string;
+	title: string;
+	summary: string | null;
+	language: string | null;
+	category: string | null;
+	release_date: string | null;
+	page_count: number;
+	created_at: string;
+	updated_at: string;
+	artists: string[] | null;
+	tags: string[] | null;
+	parodies: string[] | null;
+	circles: string[] | null;
+	characters: string[] | null;
+	urls: ArchiveSourceLink[] | null;
+	progress: Progress | null;
+	thumbs_ready: boolean;
+	is_favorited: boolean;
+	rating: number | null;
+	cover_page: number;
+};
+
+export type ImagesetListResponse = {
+	items: Imageset[];
+	total: number;
+	page: number;
+	limit: number;
+};
+
+export type ImagesetFacetsResponse = {
+	artists: string[];
+	tags: string[];
+};
+
+export function imagesetCoverSrc(imageset: { id: string; cover_page: number }): string {
+	return workKinds.imageset.coverSrc(imageset);
+}
+
+export function imagesetPageUrl(imagesetId: string, index: number): string {
+	return workKinds.imageset.pageSrc(imagesetId, index);
+}
+
 // Builds the URL for an archive's cover image, versioned with cover_page so
 // the browser's long-lived immutable cache (see GetCover on the backend)
 // busts itself the moment the chosen page changes, without giving up
 // caching the rest of the time.
 export function coverSrc(archive: { id: string; cover_page: number }): string {
-	return `/api/archives/${archive.id}/cover?v=${archive.cover_page}`;
+	return workKinds.archive.coverSrc(archive);
 }
 
 // Archive.urls (ArchiveSourceLink[]) and FetchedMetadata.urls (string[]) are
@@ -82,6 +128,7 @@ export type ReadingList = {
 	id: string;
 	name: string;
 	archive_count: number;
+	imageset_count: number;
 	created_at: string;
 	updated_at: string;
 	/** Up to four most recently added accessible covers, present on list listings. */
@@ -377,10 +424,15 @@ export type SearchAudioResponse = {
 	total: number;
 };
 
+export type SearchImagesetResponse = {
+	items: Imageset[];
+	total: number;
+};
 // GET /api/search - results grouped by category, each independently capped
 // (via the `limit` param) and separately counted via its own `total`.
 export type SearchResponse = {
 	archives: SearchArchiveResponse;
+	imagesets: SearchImagesetResponse;
 	audio: SearchAudioResponse;
 	artists: SearchEntityResponse;
 	circles: SearchEntityResponse;
@@ -409,11 +461,23 @@ export type Library = {
 	updated_at: string;
 };
 
-// The first library that isn't an audio library. Archive-only screens (home
-// carousels, archive back links, global search) need a doujinshi library;
-// once audio libraries exist, libraries[0] may well be one of them.
+// Archive-only screens (home carousels, archive back links, global search)
+// need a doujinshi library; imageset and audio libraries have their own views.
 export function firstArchiveLibrary(libraries: Library[]): Library | undefined {
-	return libraries.find((library) => library.type !== 'audio');
+	return libraries.find((library) => library.type === 'doujinshi');
+}
+
+export function libraryTypeLabel(type: string): string {
+	switch (type) {
+		case 'imageset':
+			return 'Image set';
+		case 'doujinshi':
+			return 'Doujinshi';
+		case 'audio':
+			return 'Audio';
+		default:
+			return type.charAt(0).toUpperCase() + type.slice(1);
+	}
 }
 
 export type LibrarySource = {
@@ -493,6 +557,12 @@ type FavoriteImageBase = {
 
 export type FavoriteImageItem =
 	| (FavoriteImageBase & { kind: 'archive'; archive_id: string; audio_id?: undefined })
+	| (FavoriteImageBase & {
+			kind: 'imageset';
+			imageset_id: string;
+			archive_id?: undefined;
+			audio_id?: undefined;
+	  })
 	| (FavoriteImageBase & { kind: 'audio'; audio_id: string; archive_id?: undefined });
 
 export type FavoriteImageListResponse = {
@@ -502,11 +572,21 @@ export type FavoriteImageListResponse = {
 	limit: number;
 };
 
+type PageFavoriteImage = Exclude<FavoriteImageItem, { kind: 'audio' }>;
+
+function pageFavoriteWork(item: PageFavoriteImage): { config: WorkKind; id: string } {
+	return item.kind === 'archive'
+		? { config: workKinds.archive, id: item.archive_id }
+		: { config: workKinds.imageset, id: item.imageset_id };
+}
+
 // Stable identity across the mixed feed; archive and audio ids can collide.
 export function favoriteImageKey(item: FavoriteImageItem): string {
-	return item.kind === 'audio'
-		? `audio:${item.audio_id}:${item.page_index}`
-		: `archive:${item.archive_id}:${item.page_index}`;
+	if (item.kind === 'audio') return `audio:${item.audio_id}:${item.page_index}`;
+
+	const { config, id } = pageFavoriteWork(item);
+
+	return config.favoriteKey(id, item.page_index);
 }
 
 // The full image used by the feed grid and viewer. Audio uses the cached
@@ -514,9 +594,13 @@ export function favoriteImageKey(item: FavoriteImageItem): string {
 // rescan can reuse an index for a different file, so version it like the
 // gallery does.
 export function favoriteImageSrc(item: FavoriteImageItem): string {
-	return item.kind === 'audio'
-		? `/api/audio/${item.audio_id}/images/${item.page_index}/preview?v=${encodeURIComponent(item.updated_at)}`
-		: `/api/archives/${item.archive_id}/pages/${item.page_index}`;
+	if (item.kind === 'audio') {
+		return `/api/audio/${item.audio_id}/images/${item.page_index}/preview?v=${encodeURIComponent(item.updated_at)}`;
+	}
+
+	const { config, id } = pageFavoriteWork(item);
+
+	return config.pageSrc(id, item.page_index);
 }
 
 // "p. 3" for archive pages, "img. 3" for audio images (both 1-based).
@@ -527,22 +611,38 @@ export function favoriteImageLabel(item: FavoriteImageItem): string {
 // Where the item lives in the library.
 export function favoriteImageWorkHref(
 	item: FavoriteImageItem
-): `/a/${string}` | `/audio/${string}` {
-	return item.kind === 'audio' ? `/audio/${item.audio_id}` : `/a/${item.archive_id}`;
+): `/a/${string}` | `/audio/${string}` | `/imageset/${string}` {
+	if (item.kind === 'audio') return `/audio/${item.audio_id}`;
+
+	const { config, id } = pageFavoriteWork(item);
+
+	return config.detailHref(id);
+}
+
+export function favoriteImageOpenLabel(item: FavoriteImageItem): string {
+	if (item.kind === 'audio') return 'Open work';
+
+	return pageFavoriteWork(item).config.openLabel;
 }
 
 // The per-item favorite endpoint used to remove it from either feed.
 export function favoriteImageEndpoint(item: FavoriteImageItem): string {
-	return item.kind === 'audio'
-		? `/api/audio/${item.audio_id}/images/${item.page_index}/favorite`
-		: `/api/archives/${item.archive_id}/pages/${item.page_index}/favorite`;
+	if (item.kind === 'audio') {
+		return `/api/audio/${item.audio_id}/images/${item.page_index}/favorite`;
+	}
+
+	const { config, id } = pageFavoriteWork(item);
+
+	return config.pageFavoriteEndpoint(id, item.page_index);
 }
 
 // Archive page originals keep their source extension; audio serves WebP.
 export function favoriteImageDownloadName(item: FavoriteImageItem): string {
-	return item.kind === 'audio'
-		? `${item.audio_id}-image-${item.page_index + 1}.webp`
-		: `${item.archive_id}-page-${item.page_index + 1}`;
+	if (item.kind === 'audio') return `${item.audio_id}-image-${item.page_index + 1}.webp`;
+
+	const { config, id } = pageFavoriteWork(item);
+
+	return config.downloadName(id, item.page_index);
 }
 
 // One archive within a DuplicateGroup, as returned by GET /api/admin/duplicates.

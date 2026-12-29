@@ -59,9 +59,7 @@ func TestConnectionStringReadBeforeWrite(t *testing.T) {
 
 	db := openAt(t, path)
 
-	if _, err := db.ExecContext(ctx, taxonomySchema+taxonomyFixture); err != nil {
-		t.Fatalf("schema: %v", err)
-	}
+	seedTaxonomyDB(t, db)
 
 	other := openAt(t, path)
 

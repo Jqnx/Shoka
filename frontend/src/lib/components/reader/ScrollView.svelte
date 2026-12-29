@@ -8,6 +8,7 @@
 
 	let {
 		archiveId,
+		apiBase,
 		pageCount,
 		settings,
 		initialPage,
@@ -21,6 +22,7 @@
 		onToggleToolbar
 	}: {
 		archiveId: string;
+		apiBase: string;
 		pageCount: number;
 		settings: ReaderSettings;
 		initialPage: number;
@@ -102,14 +104,14 @@
 				{/if}
 			{/snippet}
 			<ImageContextMenu
-				src={pageUrl(archiveId, index)}
+				src={pageUrl(apiBase, index)}
 				downloadName="{archiveId}-page-{index + 1}"
 				actions={pageActions}
 			>
 				{#snippet trigger({ props })}
 					<img
 						{...props}
-						src={pageUrl(archiveId, index)}
+						src={pageUrl(apiBase, index)}
 						alt="Page {index + 1}"
 						style={pageImageStyle(settings.fit_mode)}
 						class="m-auto object-contain select-none"

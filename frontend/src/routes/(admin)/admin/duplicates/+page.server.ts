@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import type { DuplicateGroup, Library } from '$lib/types';
-import { errorMessage } from '$lib/server/api';
+import { errorMessage, jsonOr } from '$lib/server/api';
 import { can } from '$lib/auth/permissions';
 
 // Mirrors the backend's own clamp on GET /api/admin/duplicates - it silently
@@ -26,8 +26,8 @@ export const load: PageServerLoad = async ({ fetch, url, locals }) => {
 		fetch('/api/libraries')
 	]);
 
-	const groups: DuplicateGroup[] = duplicatesRes.ok ? await duplicatesRes.json() : [];
-	const libraries: Library[] = librariesRes.ok ? await librariesRes.json() : [];
+	const groups = await jsonOr<DuplicateGroup[]>(duplicatesRes, []);
+	const libraries = await jsonOr<Library[]>(librariesRes, []);
 
 	return {
 		groups: groups ?? [],

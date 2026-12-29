@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 // AudioFilter describes the criteria, ordering, and paging applied when
@@ -48,25 +47,6 @@ type AudioListRow struct {
 	UpdatedAt       time.Time
 }
 
-// addAudioRelationFilterNames appends one EXISTS clause per value, requiring
-// the work to be linked to every named row (AND semantics). Table and column
-// arguments are caller-supplied constants, never user input.
-func addAudioRelationFilterNames(sb *strings.Builder, args *[]any, joinTable, entityTable, joinCol string, names []string) {
-	for _, name := range names {
-		if name == "" {
-			continue
-		}
-
-		fmt.Fprintf(
-			sb,
-			"AND EXISTS (SELECT 1 FROM %s JOIN %s ON %s.%s = %s.id WHERE %s.audio_id = audio.id AND %s.name = ?) ",
-			joinTable, entityTable, joinTable, joinCol, entityTable, joinTable, entityTable,
-		)
-
-		*args = append(*args, name)
-	}
-}
-
 // buildAudioWhere assembles the WHERE clause shared by the page and count
 // queries.
 func buildAudioWhere(f AudioFilter) (string, []any) {
@@ -77,24 +57,7 @@ func buildAudioWhere(f AudioFilter) (string, []any) {
 
 	sb.WriteString("WHERE library.type = 'audio' ")
 
-	switch {
-	case f.LibraryID != "":
-		sb.WriteString("AND audio.library_id = ? ")
-
-		args = append(args, f.LibraryID)
-	case f.LibraryIDs != nil:
-		if len(f.LibraryIDs) == 0 {
-			sb.WriteString("AND 1=0 ")
-		} else {
-			sb.WriteString("AND audio.library_id IN (")
-			sb.WriteString(strings.TrimSuffix(strings.Repeat("?,", len(f.LibraryIDs)), ","))
-			sb.WriteString(") ")
-
-			for _, id := range f.LibraryIDs {
-				args = append(args, id)
-			}
-		}
-	}
+	addLibraryScopeClause(&sb, &args, "audio.library_id", f.LibraryID, f.LibraryIDs)
 
 	if f.FavoritesOnly {
 		sb.WriteString("AND EXISTS (SELECT 1 FROM audio_favorite af WHERE af.audio_id = audio.id AND af.user_id = ?) ")
@@ -129,16 +92,12 @@ func buildAudioWhere(f AudioFilter) (string, []any) {
 		args = append(args, f.UserID)
 	}
 
-	addAudioRelationFilterNames(&sb, &args, "audio_artist", "artist", "artist_id", f.Artists)
-	addAudioRelationFilterNames(&sb, &args, "audio_tag", "tag", "tag_id", f.Tags)
-	addAudioRelationFilterNames(&sb, &args, "audio_circle", "circle", "circle_id", f.Circles)
-	addAudioRelationFilterNames(&sb, &args, "audio_voice_actor", "voice_actor", "voice_actor_id", f.VoiceActors)
+	addRelationFilterNames(&sb, &args, "audio_artist", "artist", "artist_id", "audio_id", "audio.id", f.Artists)
+	addRelationFilterNames(&sb, &args, "audio_tag", "tag", "tag_id", "audio_id", "audio.id", f.Tags)
+	addRelationFilterNames(&sb, &args, "audio_circle", "circle", "circle_id", "audio_id", "audio.id", f.Circles)
+	addRelationFilterNames(&sb, &args, "audio_voice_actor", "voice_actor", "voice_actor_id", "audio_id", "audio.id", f.VoiceActors)
 
-	if query := strings.TrimSpace(f.Query); utf8.RuneCountInString(query) >= 3 {
-		sb.WriteString("AND audio.id IN (SELECT audio_id FROM audio_fts WHERE audio_fts MATCH ?) ")
-
-		args = append(args, ftsQuery(query))
-	}
+	addFTSFilter(&sb, &args, "audio.id", "audio_fts", "audio_id", f.Query)
 
 	return sb.String(), args
 }
@@ -167,8 +126,8 @@ var AudioSortOptions = []SortOption{
 	{"played_at_desc", "Recently Played", "audio_played.played_at IS NULL, audio_played.played_at DESC, audio.id ASC"},
 	{"status_desc", "Status (Played–Unplayed)", audioStatusExpr + " DESC, audio.title ASC, audio.id ASC"},
 	{"status_asc", "Status (Unplayed–Played)", audioStatusExpr + " ASC, audio.title ASC, audio.id ASC"},
-	{"rating_desc", "Rating (High–Low)", "audio_rating.rating IS NULL, audio_rating.rating DESC, audio.title ASC, audio.id ASC"},
-	{"rating_asc", "Rating (Low–High)", "audio_rating.rating IS NULL, audio_rating.rating ASC, audio.title ASC, audio.id ASC"},
+	{ratingSortDesc, "Rating (High–Low)", "audio_rating.rating IS NULL, audio_rating.rating DESC, audio.title ASC, audio.id ASC"},
+	{ratingSortAsc, "Rating (Low–High)", "audio_rating.rating IS NULL, audio_rating.rating ASC, audio.title ASC, audio.id ASC"},
 }
 
 const defaultAudioSort = "title_asc"
@@ -177,19 +136,7 @@ const defaultAudioSort = "title_asc"
 // Only constants are returned, so the value can be concatenated into the
 // statement safely; unknown values fall back to the historical title order.
 func resolveAudioSort(sort string) string {
-	for _, opt := range AudioSortOptions {
-		if opt.Value == sort {
-			return opt.clause
-		}
-	}
-
-	for _, opt := range AudioSortOptions {
-		if opt.Value == defaultAudioSort {
-			return opt.clause
-		}
-	}
-
-	return "audio.title ASC, audio.id ASC"
+	return resolveSortClause(AudioSortOptions, sort, defaultAudioSort, "audio.title ASC, audio.id ASC")
 }
 
 // audioSortJoin adds the caller's play or rating row only when the ordering

@@ -9,7 +9,7 @@
 	import { Switch } from '$lib/components/ui/switch/index.js';
 	import LibrarySourceCard from '$lib/components/library-source-card.svelte';
 	import { sourceInfo } from '$lib/metadata-sources';
-	import type { LibrarySource } from '$lib/types';
+	import { libraryTypeLabel, type LibrarySource } from '$lib/types';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { flushSync } from 'svelte';
@@ -81,9 +81,7 @@
 	// svelte-ignore state_referenced_locally
 	let watchEnabled = $state(data.library.watch_enabled);
 
-	const typeLabel = $derived(
-		data.library.type.charAt(0).toUpperCase() + data.library.type.slice(1)
-	);
+	const typeLabel = $derived(libraryTypeLabel(data.library.type));
 
 	const scanIntervalLabel = $derived(
 		scanIntervals.find((i) => i.value === scanInterval)?.label ?? 'Off'

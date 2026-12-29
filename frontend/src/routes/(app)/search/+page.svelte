@@ -1,95 +1,24 @@
 <script lang="ts">
-	import * as Pagination from '$lib/components/ui/pagination';
 	import * as Tabs from '$lib/components/ui/tabs/index.js';
 	import ArchiveCard from '$lib/components/ArchiveCard.svelte';
+	import ListPagination from '$lib/components/ListPagination.svelte';
 	import AudioCard from '$lib/components/AudioCard.svelte';
-	import { AudioLines, Search } from '@lucide/svelte';
-	import { goto, replaceState, afterNavigate } from '$app/navigation';
-	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
+	import { AudioLines, Images, Search } from '@lucide/svelte';
+	import { createUrlTabs } from '$lib/urlTabs.svelte';
 
 	let { data } = $props();
 
-	type TabValue = 'archives' | 'audio';
-
-	function tabFromUrl(): TabValue {
-		return page.url.searchParams.get('tab') === 'audio' ? 'audio' : 'archives';
-	}
-
-	// replaceState updates page.state, not page.url, so a tab clicked in this
-	// session must be read back from state - the URL still describes the page
-	// that was rendered.
-	function currentTab(): TabValue {
-		const stored = page.state?.tab;
-
-		return stored === 'audio' || stored === 'archives' ? stored : tabFromUrl();
-	}
-
-	// The tab lives in the URL so reloads, bookmarks, and returning from a
-	// work keep the address bar naming what is visible.
-	let tab = $state<TabValue>(currentTab());
-
-	// afterNavigate fires for real navigations (including Back/Forward) but not
-	// for the replaceState used by tab clicks.
-	afterNavigate((nav) => {
-		if (nav.type === 'goto') window.scrollTo({ top: 0, behavior: 'smooth' });
-		tab = currentTab();
+	const tabState = createUrlTabs({
+		path: '/search',
+		tabs: ['archives', 'imagesets', 'audio'] as const,
+		defaultTab: 'archives',
+		pageParams: { page: 'archives', image_page: 'imagesets', audio_page: 'audio' }
 	});
-
-	function setTab(next: string) {
-		tab = next === 'audio' ? 'audio' : 'archives';
-
-		const params = new URLSearchParams(page.url.searchParams);
-		if (tab === 'archives') params.delete('tab');
-		else params.set('tab', tab);
-
-		const query = params.toString();
-		replaceState(resolve(`/search?${query}`), { tab });
-	}
-
-	// Archives and voice works paginate independently: they share the page
-	// URL, so each tab carries its own page parameter and remembers itself.
-	function goToPage(param: 'page' | 'audio_page', value: number) {
-		const params = new URLSearchParams(page.url.searchParams);
-		params.set(param, String(value));
-		params.set('tab', param === 'audio_page' ? 'audio' : 'archives');
-		goto(resolve(`${page.url.pathname}?${params}`), { noScroll: true });
-	}
 </script>
 
 <svelte:head>
 	<title>Search | Shoka</title>
 </svelte:head>
-
-{#snippet pagination(count: number, perPage: number, current: number, param: 'page' | 'audio_page')}
-	{#if count > perPage}
-		<div class="mt-8">
-			<Pagination.Root {count} {perPage} page={current} onPageChange={(p) => goToPage(param, p)}>
-				{#snippet children({ pages })}
-					<Pagination.Content>
-						<Pagination.Item>
-							<Pagination.Previous />
-						</Pagination.Item>
-						{#each pages as p (p.key)}
-							{#if p.type === 'ellipsis'}
-								<Pagination.Item>
-									<Pagination.Ellipsis />
-								</Pagination.Item>
-							{:else}
-								<Pagination.Item>
-									<Pagination.Link page={p} isActive={current === p.value} />
-								</Pagination.Item>
-							{/if}
-						{/each}
-						<Pagination.Item>
-							<Pagination.Next />
-						</Pagination.Item>
-					</Pagination.Content>
-				{/snippet}
-			</Pagination.Root>
-		</div>
-	{/if}
-{/snippet}
 
 <div class="mx-auto max-w-screen-2xl px-4 py-8 sm:px-6">
 	{#if !data.canSearch}
@@ -102,9 +31,10 @@
 	{:else}
 		<h1 class="mb-6 text-xl font-semibold">Results for “{data.q}”</h1>
 
-		<Tabs.Root bind:value={tab} onValueChange={setTab} class="gap-6">
+		<Tabs.Root value={tabState.tab} onValueChange={tabState.setTab} class="gap-6">
 			<Tabs.List class="self-center">
 				<Tabs.Trigger value="archives">Archives</Tabs.Trigger>
+				<Tabs.Trigger value="imagesets">Image sets</Tabs.Trigger>
 				<Tabs.Trigger value="audio">Voice Works</Tabs.Trigger>
 			</Tabs.List>
 
@@ -124,7 +54,36 @@
 					</div>
 				{/if}
 
-				{@render pagination(data.total, data.limit, data.page, 'page')}
+				<ListPagination
+					count={data.total}
+					perPage={data.limit}
+					page={data.page}
+					onPageChange={(p) => tabState.goToPage('page', p)}
+				/>
+			</Tabs.Content>
+
+			<Tabs.Content value="imagesets" class="text-sm">
+				{#if data.imageTotal === 0}
+					<div class="flex flex-col items-center justify-center py-24 text-center">
+						<Images class="mb-3 size-10 text-muted-foreground/40" />
+						<p class="text-base font-medium text-foreground">No matching image sets</p>
+					</div>
+				{:else}
+					<div
+						class="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8"
+					>
+						{#each data.imagesets as imageset (imageset.id)}
+							<ArchiveCard archive={imageset} kind="imageset" />
+						{/each}
+					</div>
+				{/if}
+
+				<ListPagination
+					count={data.imageTotal}
+					perPage={data.imageLimit}
+					page={data.imagePage}
+					onPageChange={(p) => tabState.goToPage('image_page', p)}
+				/>
 			</Tabs.Content>
 
 			<Tabs.Content value="audio" class="text-sm">
@@ -143,7 +102,12 @@
 					</div>
 				{/if}
 
-				{@render pagination(data.audioTotal, data.audioLimit, data.audioPage, 'audio_page')}
+				<ListPagination
+					count={data.audioTotal}
+					perPage={data.audioLimit}
+					page={data.audioPage}
+					onPageChange={(p) => tabState.goToPage('audio_page', p)}
+				/>
 			</Tabs.Content>
 		</Tabs.Root>
 	{/if}
