@@ -11,7 +11,14 @@ select rl.id, rl.name, rl.created_at, rl.updated_at,
         where rla.list_id = rl.id
           and (sqlc.arg('all_libraries') = 1
                or a.library_id in (select la.library_id from library_access as la where la.user_id = sqlc.arg('user_id')))
-       ) as archive_count
+       ) as archive_count,
+       (select count(*)
+        from reading_list_imageset as rli
+        join imageset as iset on iset.id = rli.imageset_id
+        where rli.list_id = rl.id
+          and (sqlc.arg('all_libraries') = 1
+               or iset.library_id in (select la.library_id from library_access as la where la.user_id = sqlc.arg('user_id')))
+       ) as imageset_count
 from reading_list as rl
 where rl.user_id = sqlc.arg('user_id')
 order by datetime(rl.created_at) asc, rl.id asc;
@@ -44,7 +51,14 @@ select rl.id, rl.name, rl.created_at, rl.updated_at,
         where rla.list_id = rl.id
           and (sqlc.arg('all_libraries') = 1
                or a.library_id in (select la.library_id from library_access as la where la.user_id = sqlc.arg('user_id')))
-       ) as archive_count
+       ) as archive_count,
+       (select count(*)
+        from reading_list_imageset as rli
+        join imageset as iset on iset.id = rli.imageset_id
+        where rli.list_id = rl.id
+          and (sqlc.arg('all_libraries') = 1
+               or iset.library_id in (select la.library_id from library_access as la where la.user_id = sqlc.arg('user_id')))
+       ) as imageset_count
 from reading_list as rl
 where rl.user_id = sqlc.arg('user_id')
   and rl.id = sqlc.arg('id');
@@ -58,10 +72,41 @@ select rl.id, rl.name, rl.created_at, rl.updated_at,
           and (sqlc.arg('all_libraries') = 1
                or a.library_id in (select la.library_id from library_access as la where la.user_id = sqlc.arg('user_id')))
        ) as archive_count,
+       (select count(*)
+        from reading_list_imageset as rli
+        join imageset as iset on iset.id = rli.imageset_id
+        where rli.list_id = rl.id
+          and (sqlc.arg('all_libraries') = 1
+               or iset.library_id in (select la.library_id from library_access as la where la.user_id = sqlc.arg('user_id')))
+       ) as imageset_count,
        exists (
            select 1 from reading_list_archive as rla
            where rla.list_id = rl.id and rla.archive_id = sqlc.arg('archive_id')
        ) = 1 as contains_archive
+from reading_list as rl
+where rl.user_id = sqlc.arg('user_id')
+order by datetime(rl.created_at) asc, rl.id asc;
+
+-- name: ListImagesetReadingListsForUser :many
+select rl.id, rl.name, rl.created_at, rl.updated_at,
+       (select count(*)
+        from reading_list_archive as rla
+        join archive as a on a.id = rla.archive_id
+        where rla.list_id = rl.id
+          and (sqlc.arg('all_libraries') = 1
+               or a.library_id in (select la.library_id from library_access as la where la.user_id = sqlc.arg('user_id')))
+       ) as archive_count,
+       (select count(*)
+        from reading_list_imageset as rli
+        join imageset as iset on iset.id = rli.imageset_id
+        where rli.list_id = rl.id
+          and (sqlc.arg('all_libraries') = 1
+               or iset.library_id in (select la.library_id from library_access as la where la.user_id = sqlc.arg('user_id')))
+       ) as imageset_count,
+       exists (
+           select 1 from reading_list_imageset as rli
+           where rli.list_id = rl.id and rli.imageset_id = sqlc.arg('imageset_id')
+       ) = 1 as contains_imageset
 from reading_list as rl
 where rl.user_id = sqlc.arg('user_id')
 order by datetime(rl.created_at) asc, rl.id asc;
@@ -117,3 +162,43 @@ join archive on archive.id = rla.archive_id
 where rla.list_id = sqlc.arg('list_id')
   and (sqlc.arg('all_libraries') = 1
        or archive.library_id in (select la.library_id from library_access as la where la.user_id = sqlc.arg('uid')));
+
+-- name: AddImagesetToReadingList :exec
+insert into reading_list_imageset (list_id, imageset_id, added_at)
+values (sqlc.arg('list_id'), sqlc.arg('imageset_id'), datetime('now'))
+on conflict (list_id, imageset_id) do nothing;
+
+-- name: AddImagesetsToReadingList :exec
+insert into reading_list_imageset (list_id, imageset_id, added_at)
+select sqlc.arg('list_id'), id, datetime('now')
+from imageset
+where id in (sqlc.slice('ids'))
+on conflict (list_id, imageset_id) do nothing;
+
+-- name: RemoveImagesetFromReadingList :exec
+delete from reading_list_imageset
+where list_id = sqlc.arg('list_id') and imageset_id = sqlc.arg('imageset_id');
+
+-- name: GetReadingListImagesets :many
+select imageset.*, imageset_progress.page, imageset_progress.last_read, imageset_progress.completed
+from reading_list_imageset as rli
+join reading_list as rl on rl.id = rli.list_id and rl.user_id = sqlc.arg('uid')
+join imageset on imageset.id = rli.imageset_id
+left join imageset_progress
+    on imageset_progress.imageset_id = imageset.id
+    and imageset_progress.user_id = sqlc.arg('uid')
+where rli.list_id = sqlc.arg('list_id')
+  and (sqlc.arg('all_libraries') = 1
+       or imageset.library_id in (select la.library_id from library_access as la where la.user_id = sqlc.arg('uid')))
+order by datetime(rli.added_at) desc, imageset.id asc
+limit sqlc.arg('limit')
+offset sqlc.arg('offset');
+
+-- name: CountReadingListImagesets :one
+select count(*)
+from reading_list_imageset as rli
+join reading_list as rl on rl.id = rli.list_id and rl.user_id = sqlc.arg('uid')
+join imageset on imageset.id = rli.imageset_id
+where rli.list_id = sqlc.arg('list_id')
+  and (sqlc.arg('all_libraries') = 1
+       or imageset.library_id in (select la.library_id from library_access as la where la.user_id = sqlc.arg('uid')));

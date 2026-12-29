@@ -259,6 +259,69 @@ type FavoritePage struct {
 	FavoritedAt time.Time `json:"favorited_at"`
 }
 
+type Imageset struct {
+	ID          string     `json:"id"`
+	LibraryID   string     `json:"library_id"`
+	Title       string     `json:"title"`
+	Summary     *string    `json:"summary"`
+	Language    *string    `json:"language"`
+	Category    *string    `json:"category"`
+	ReleaseDate *time.Time `json:"release_date"`
+	PageCount   int64      `json:"page_count"`
+	FilePath    string     `json:"file_path"`
+	FileSize    int64      `json:"file_size"`
+	ModTime     time.Time  `json:"mod_time"`
+	CoverPage   int64      `json:"cover_page"`
+	Artists     string     `json:"artists"`
+	Tags        string     `json:"tags"`
+	Parodies    string     `json:"parodies"`
+	Circles     string     `json:"circles"`
+	Characters  string     `json:"characters"`
+	Urls        string     `json:"urls"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+type ImagesetFavorite struct {
+	ImagesetID  string    `json:"imageset_id"`
+	UserID      string    `json:"user_id"`
+	FavoritedAt time.Time `json:"favorited_at"`
+}
+
+type ImagesetFavoritePage struct {
+	ImagesetID  string    `json:"imageset_id"`
+	UserID      string    `json:"user_id"`
+	PageIndex   int64     `json:"page_index"`
+	FavoritedAt time.Time `json:"favorited_at"`
+}
+
+type ImagesetFt struct {
+	ImagesetID string `json:"imageset_id"`
+	Title      string `json:"title"`
+	Summary    string `json:"summary"`
+	Artists    string `json:"artists"`
+	Tags       string `json:"tags"`
+	Parodies   string `json:"parodies"`
+	Circles    string `json:"circles"`
+	Characters string `json:"characters"`
+	Category   string `json:"category"`
+}
+
+type ImagesetProgress struct {
+	ImagesetID string    `json:"imageset_id"`
+	UserID     string    `json:"user_id"`
+	Page       int64     `json:"page"`
+	Completed  bool      `json:"completed"`
+	LastRead   time.Time `json:"last_read"`
+}
+
+type ImagesetRating struct {
+	ImagesetID string    `json:"imageset_id"`
+	UserID     string    `json:"user_id"`
+	Rating     int64     `json:"rating"`
+	RatedAt    time.Time `json:"rated_at"`
+}
+
 type Job struct {
 	ID          int64     `json:"id"`
 	Type        string    `json:"type"`
@@ -339,6 +402,12 @@ type ReadingListArchive struct {
 	ListID    string    `json:"list_id"`
 	ArchiveID string    `json:"archive_id"`
 	AddedAt   time.Time `json:"added_at"`
+}
+
+type ReadingListImageset struct {
+	ListID     string    `json:"list_id"`
+	ImagesetID string    `json:"imageset_id"`
+	AddedAt    time.Time `json:"added_at"`
 }
 
 type ReadingProgress struct {

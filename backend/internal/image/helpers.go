@@ -24,6 +24,11 @@ func AudioCacheKey(audioID string) string {
 	return "audio-" + audioID
 }
 
+// ImagesetCacheKey is the cache directory key for an image set.
+func ImagesetCacheKey(imagesetID string) string {
+	return "imageset-" + imagesetID
+}
+
 // AudioCoverPath returns the path to an audio work's cover thumbnail, or ""
 // when it has not been generated yet.
 func (p *Processor) AudioCoverPath(audioID string) string {

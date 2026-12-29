@@ -689,7 +689,7 @@ const docTemplate = `{
         },
         "/api/admin/libraries/{id}": {
             "delete": {
-                "description": "Cascade-deletes every archive and audio work, and cached data belonging to this library. Does not touch files on disk.",
+                "description": "Cascade-deletes every archive, image set, and audio work, and cached data belonging to this library. Does not touch files on disk.",
                 "tags": [
                     "admin"
                 ],
@@ -790,11 +790,11 @@ const docTemplate = `{
         },
         "/api/admin/libraries/{id}/covers": {
             "post": {
-                "description": "Library-scoped counterpart to /api/admin/covers, which does the same for every library at once.",
+                "description": "Library-scoped counterpart to /api/admin/covers, which does the same for every library at once. Archives and image sets are supported.",
                 "tags": [
                     "admin"
                 ],
-                "summary": "Enqueue cover generation for one library's archives",
+                "summary": "Enqueue cover generation for one library's items",
                 "parameters": [
                     {
                         "type": "string",
@@ -5412,14 +5412,14 @@ const docTemplate = `{
         },
         "/api/favorites/pages": {
             "get": {
-                "description": "Newest first across both media. Items whose source has since shrunk past the index are omitted.",
+                "description": "Newest first across all media. Items whose source has since shrunk past the index are omitted.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "favorites"
                 ],
-                "summary": "List the current user's favorited archive pages and audio images",
+                "summary": "List the current user's favorited archive pages, image-set pages, and audio images",
                 "parameters": [
                     {
                         "type": "integer",
@@ -5439,6 +5439,1171 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/handlers.FavoriteImageListResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "List image sets",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Only this library; omit to list every accessible library",
+                        "name": "library_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Substring search (min 3 characters)",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number (1-based)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 24,
+                        "description": "Items per page",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort order",
+                        "name": "sort",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
+                        "description": "Filter by artist",
+                        "name": "artist",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
+                        "description": "Filter by tag",
+                        "name": "tag",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Filter by rating (1-5)",
+                        "name": "rating",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "unread, in_progress, or completed",
+                        "name": "read_status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only favorites",
+                        "name": "favorites",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ImagesetListResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/facets": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "List image-set metadata facets",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Only this library; omit to list every accessible library",
+                        "name": "library_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ImagesetFacetsResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/random": {
+            "get": {
+                "description": "Returns the id of one image set matching the same filters as GET /api/imagesets (minus page/limit/sort). Spans every library the caller may access unless library_id is given.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Pick a random image set",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Only this library; omit to list every accessible library",
+                        "name": "library_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Substring search (min 3 characters)",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
+                        "description": "Filter by artist name(s); image set must have all",
+                        "name": "artist",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
+                        "description": "Filter by tag name(s); image set must have all",
+                        "name": "tag",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Filter by the current user's rating (1-5)",
+                        "name": "rating",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by the current user's reading status (unread, in_progress, completed)",
+                        "name": "read_status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only favorites",
+                        "name": "favorites",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.RandomItemResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/sort-options": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "List image-set sort options",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.SortOptionResponse"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/{id}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Get an image set",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ImagesetResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Delete an image set",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Also delete files from disk",
+                        "name": "delete_file",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/{id}/cover": {
+            "get": {
+                "description": "Serves the thumbnail for the image set's cover page. Callers should include cover_page as a ` + "`" + `v` + "`" + ` query param to bust the long-lived cache when the chosen page changes - the response itself ignores the query string.",
+                "produces": [
+                    "image/webp"
+                ],
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Get an image set cover",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Cache-busting version - the image set's current cover_page",
+                        "name": "v",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Set an image set cover",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Cover page",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.SetCoverRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ImagesetResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/{id}/favorite": {
+            "put": {
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Favorite an image set",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Unfavorite an image set",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/{id}/favorite-pages": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "List favorited page indices for an image set",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.FavoritePageIndicesResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/{id}/metadata": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Refresh image set metadata",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ImagesetResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/{id}/metadata/{source}": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Refresh image set metadata from a source",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Source name",
+                        "name": "source",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ImagesetResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/{id}/pages/{index}": {
+            "get": {
+                "produces": [
+                    "image/webp"
+                ],
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Get an image set page",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page index (0-based)",
+                        "name": "index",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/{id}/pages/{index}/favorite": {
+            "put": {
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Favorite one page of an image set",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page index (0-based)",
+                        "name": "index",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Unfavorite one page of an image set",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page index (0-based)",
+                        "name": "index",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/{id}/pages/{index}/thumbnail": {
+            "get": {
+                "produces": [
+                    "image/webp"
+                ],
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Get an image set page thumbnail",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page index (0-based)",
+                        "name": "index",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/{id}/progress": {
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Record image set reading progress",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Progress",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.UpdateProgressRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ProgressResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Reset image set reading progress",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/{id}/rating": {
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Rate an image set",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Rating",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.SetRatingRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Clear an image set rating",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/{id}/reading-lists": {
+            "get": {
+                "description": "Returns all of the caller's reading lists in creation order, each flagged with whether this image set belongs to it. Answers 404 when the image set does not exist or is outside the caller's library scope.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "List the current user's reading lists for an image set",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ArchiveReadingListsResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/{id}/started": {
+            "put": {
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Record that an image set started being read",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/{id}/thumbnails": {
+            "post": {
+                "description": "Enqueues background generation of this image set's per-page thumbnails. Safe to call repeatedly; a pending/running job is not duplicated. Returns 204 when all thumbnails are already ready.",
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Trigger image set thumbnail generation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "generation started"
+                    },
+                    "204": {
+                        "description": "thumbnails already ready"
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/imagesets/{id}/thumbnails/events": {
+            "get": {
+                "produces": [
+                    "text/event-stream"
+                ],
+                "tags": [
+                    "imagesets"
+                ],
+                "summary": "Stream image set thumbnail events",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
                         }
                     },
                     "500": {
@@ -5774,7 +6939,7 @@ const docTemplate = `{
         },
         "/api/reading-lists": {
             "get": {
-                "description": "Returns the caller's reading lists, oldest created first. Each list carries the count of archives in libraries the caller can access and up to four most recently added archive covers for thumbnails.",
+                "description": "Returns the caller's reading lists, oldest created first. Each list carries the count of archives and image sets in libraries the caller can access and up to four most recently added archive covers for thumbnails.",
                 "produces": [
                     "application/json"
                 ],
@@ -5850,7 +7015,7 @@ const docTemplate = `{
         },
         "/api/reading-lists/{id}": {
             "get": {
-                "description": "Returns one of the caller's reading lists with its visible archive count.",
+                "description": "Returns one of the caller's reading lists with its visible archive and image-set counts.",
                 "produces": [
                     "application/json"
                 ],
@@ -5889,7 +7054,7 @@ const docTemplate = `{
                 }
             },
             "delete": {
-                "description": "Deletes one of the caller's reading lists. Its archive memberships are removed; the archives themselves are untouched.",
+                "description": "Deletes one of the caller's reading lists. Its archive and image-set memberships are removed; the works themselves are untouched.",
                 "tags": [
                     "reading-lists"
                 ],
@@ -6185,20 +7350,220 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/reading-lists/{id}/imagesets": {
+            "get": {
+                "description": "Returns a page of the caller-owned list's image sets, newest added first, with the same metadata, progress, favorite, and rating fields as other image-set feeds. Image sets in libraries the caller cannot access are omitted.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "reading-lists"
+                ],
+                "summary": "List image sets in a reading list",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Reading list ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number (1-based)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 24,
+                        "description": "Items per page",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ImagesetListResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Adds the listed image sets to one of the caller's lists. Unresolved ids are reported in \"failed\" rather than failing the request. A batch containing an inaccessible image set fails the whole request with 403. Existing memberships count as succeeded without changing added_at.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "reading-lists"
+                ],
+                "summary": "Add image sets to a reading list in bulk",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Reading list ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Image sets to add",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AddReadingListArchivesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.BulkResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/reading-lists/{id}/imagesets/{imagesetId}": {
+            "put": {
+                "description": "Idempotently adds an accessible image set to one of the caller's lists. Existing memberships keep their original added_at timestamp.",
+                "tags": [
+                    "reading-lists"
+                ],
+                "summary": "Add an image set to a reading list",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Reading list ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "imagesetId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Idempotently removes an image set from one of the caller's lists. The image set itself is untouched; removing an absent membership is a no-op.",
+                "tags": [
+                    "reading-lists"
+                ],
+                "summary": "Remove an image set from a reading list",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Reading list ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Image set ID",
+                        "name": "imagesetId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Error"
+                        }
+                    }
+                }
+            }
+        },
         "/api/search": {
             "get": {
-                "description": "Substring match (min 3 characters - shorter values return every category empty) over each category's name. Archives and voice works span every library the caller may access unless ` + "`" + `library_id` + "`" + ` is given, in which case both are scoped to it. Artist/tag/parody/circle/character are global entities (not library-scoped), so those five categories search the whole install. Each category is independently capped at ` + "`" + `limit` + "`" + ` and separately counted via its ` + "`" + `total` + "`" + `, for a \"N more\" affordance per category.",
+                "description": "Substring match (min 3 characters - shorter values return every category empty) over each category's name. Archives, image sets, and voice works span every library the caller may access unless ` + "`" + `library_id` + "`" + ` is given, in which case all are scoped to it. Artist/tag/parody/circle/character are global entities (not library-scoped), so those five categories search the whole install. Each category is independently capped at ` + "`" + `limit` + "`" + ` and separately counted via its ` + "`" + `total` + "`" + `, for a \"N more\" affordance per category.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "search"
                 ],
-                "summary": "Search across archives, voice works, artists, tags, parodies, circles and characters",
+                "summary": "Search across archives, image sets, voice works, artists, tags, parodies, circles and characters",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Restrict archive and voice-work results to this library; omit to search every accessible library",
+                        "description": "Restrict archive, image-set, and voice-work results to this library; omit to search every accessible library",
                         "name": "library_id",
                         "in": "query"
                     },
@@ -6775,6 +8140,9 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "string"
+                },
+                "imageset_count": {
+                    "type": "integer"
                 },
                 "name": {
                     "type": "string"
@@ -7619,6 +8987,9 @@ const docTemplate = `{
                 "favorited_at": {
                     "type": "string"
                 },
+                "imageset_id": {
+                    "type": "string"
+                },
                 "kind": {
                     "type": "string"
                 },
@@ -7664,6 +9035,129 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "integer"
+                    }
+                }
+            }
+        },
+        "handlers.ImagesetFacetsResponse": {
+            "type": "object",
+            "properties": {
+                "artists": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "handlers.ImagesetListResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.ImagesetResponse"
+                    }
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.ImagesetResponse": {
+            "type": "object",
+            "properties": {
+                "artists": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "category": {
+                    "type": "string"
+                },
+                "characters": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "circles": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "cover_page": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "is_favorited": {
+                    "type": "boolean"
+                },
+                "language": {
+                    "type": "string"
+                },
+                "library_id": {
+                    "type": "string"
+                },
+                "page_count": {
+                    "type": "integer"
+                },
+                "parodies": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "progress": {
+                    "$ref": "#/definitions/handlers.ProgressResponse"
+                },
+                "rating": {
+                    "type": "integer"
+                },
+                "release_date": {
+                    "type": "string"
+                },
+                "summary": {
+                    "type": "string"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "thumbs_ready": {
+                    "type": "boolean"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "urls": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.ArchiveURLResponse"
                     }
                 }
             }
@@ -8013,6 +9507,9 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "imageset_count": {
+                    "type": "integer"
+                },
                 "name": {
                     "type": "string"
                 },
@@ -8094,6 +9591,20 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.SearchImagesetResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.ImagesetResponse"
+                    }
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
         "handlers.SearchResponse": {
             "type": "object",
             "properties": {
@@ -8111,6 +9622,9 @@ const docTemplate = `{
                 },
                 "circles": {
                     "$ref": "#/definitions/handlers.SearchEntityResponse"
+                },
+                "imagesets": {
+                    "$ref": "#/definitions/handlers.SearchImagesetResponse"
                 },
                 "parodies": {
                     "$ref": "#/definitions/handlers.SearchEntityResponse"

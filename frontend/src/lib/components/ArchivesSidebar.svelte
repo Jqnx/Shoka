@@ -6,13 +6,17 @@
 	import { Separator } from '$lib/components/ui/separator';
 	import { cn } from '$lib/utils.js';
 	import { Star, X } from '@lucide/svelte';
-	import { goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
+	import {
+		ANY_FILTER,
+		READ_STATUS_OPTIONS,
+		clearListParams,
+		ratingLabel as formatRatingLabel,
+		readStatusLabel as formatReadStatusLabel,
+		updateListMultiParam,
+		updateListParam
+	} from '$lib/listFilters';
 	import { player } from '$lib/player.svelte';
 	import type { Artist, ArchiveLanguage, Character, Circle, Parody, Tag } from '$lib/types';
-
-	const ANY = 'any';
 
 	type Filters = {
 		// '' means unset - the backend treats has_phash as tri-state (omit to
@@ -65,39 +69,29 @@
 	);
 
 	const ratingValue = $derived(parseInt(filters.rating) || 0);
-	const ratingLabel = $derived(
-		ratingValue > 0 ? `${ratingValue} star${ratingValue === 1 ? '' : 's'}` : 'Any rating'
-	);
+	const ratingLabel = $derived(formatRatingLabel(filters.rating));
 	let hoveredStar = $state<number | null>(null);
 
 	const phashOptions = [
-		{ value: ANY, label: 'Any' },
+		{ value: ANY_FILTER, label: 'Any' },
 		{ value: 'true', label: 'Hashed' },
 		{ value: 'false', label: 'Not hashed' }
 	];
 	const phashLabel = $derived(
-		phashOptions.find((o) => o.value === (filters.has_phash || ANY))?.label ?? 'Any'
+		phashOptions.find((o) => o.value === (filters.has_phash || ANY_FILTER))?.label ?? 'Any'
 	);
 
-	const readStatusOptions = [
-		{ value: ANY, label: 'Any status' },
-		{ value: 'unread', label: 'Unread' },
-		{ value: 'in_progress', label: 'In progress' },
-		{ value: 'completed', label: 'Completed' }
-	];
-	const readStatusLabel = $derived(
-		readStatusOptions.find((o) => o.value === (filters.read_status || ANY))?.label ?? 'Any status'
-	);
+	const readStatusLabel = $derived(formatReadStatusLabel(filters.read_status));
 
 	const categoryOptions = $derived([
-		{ value: ANY, label: 'Any category' },
+		{ value: ANY_FILTER, label: 'Any category' },
 		...categories.map((cat) => ({ value: cat, label: cat }))
 	]);
 	// The filter matches the raw stored language code exactly (see
 	// ArchiveFilter.Language in the backend), so the option value must be the
 	// code - only the label is the human-readable name.
 	const languageOptions = $derived([
-		{ value: ANY, label: 'Any language' },
+		{ value: ANY_FILTER, label: 'Any language' },
 		...languages.map((lang) => ({ value: lang.code, label: lang.name }))
 	]);
 
@@ -115,27 +109,8 @@
 		allCircles.map((circle) => ({ value: circle.name, label: circle.name }))
 	);
 
-	function setParam(name: string, value: string) {
-		const params = new URLSearchParams(page.url.searchParams);
-		if (value && value !== ANY) params.set(name, value);
-		else params.delete(name);
-		params.delete('page');
-		goto(resolve(`${page.url.pathname}?${params}`), { noScroll: true, keepFocus: true });
-	}
-
-	function setMultiParam(name: string, values: string[]) {
-		const params = new URLSearchParams(page.url.searchParams);
-		params.delete(name);
-		for (const value of values) {
-			if (value) params.append(name, value);
-		}
-		params.delete('page');
-		goto(resolve(`${page.url.pathname}?${params}`), { noScroll: true, keepFocus: true });
-	}
-
 	function clearFilters() {
-		const params = new URLSearchParams(page.url.searchParams);
-		for (const key of [
+		clearListParams([
 			'has_phash',
 			'rating',
 			'read_status',
@@ -147,10 +122,7 @@
 			'circle',
 			'artist',
 			'page'
-		]) {
-			params.delete(key);
-		}
-		goto(resolve(`${page.url.pathname}?${params}`), { noScroll: true });
+		]);
 	}
 </script>
 
@@ -185,7 +157,7 @@
 				<MultiCombobox
 					options={artistOptions}
 					value={filters.artist}
-					onValueChange={(v) => setMultiParam('artist', v)}
+					onValueChange={(v) => updateListMultiParam('artist', v)}
 					placeholder="Add artist..."
 					searchPlaceholder="Search artists..."
 					emptyText="No artists found."
@@ -201,8 +173,8 @@
 			<Sidebar.GroupContent class="mt-1">
 				<Combobox
 					options={categoryOptions}
-					value={filters.category || ANY}
-					onValueChange={(v) => setParam('category', v)}
+					value={filters.category || ANY_FILTER}
+					onValueChange={(v) => updateListParam('category', v)}
 					placeholder="Any category"
 					searchPlaceholder="Search category..."
 				/>
@@ -217,8 +189,8 @@
 			<Sidebar.GroupContent class="mt-1">
 				<Combobox
 					options={languageOptions}
-					value={filters.language || ANY}
-					onValueChange={(v) => setParam('language', v)}
+					value={filters.language || ANY_FILTER}
+					onValueChange={(v) => updateListParam('language', v)}
 					placeholder="Any language"
 					searchPlaceholder="Search language..."
 				/>
@@ -234,7 +206,7 @@
 				<MultiCombobox
 					options={tagOptions}
 					value={filters.tag}
-					onValueChange={(v) => setMultiParam('tag', v)}
+					onValueChange={(v) => updateListMultiParam('tag', v)}
 					placeholder="Add tag..."
 					searchPlaceholder="Search tags..."
 					emptyText="No tags found."
@@ -251,7 +223,7 @@
 				<MultiCombobox
 					options={characterOptions}
 					value={filters.character}
-					onValueChange={(v) => setMultiParam('character', v)}
+					onValueChange={(v) => updateListMultiParam('character', v)}
 					placeholder="Add character..."
 					searchPlaceholder="Search characters..."
 					emptyText="No characters found."
@@ -268,7 +240,7 @@
 				<MultiCombobox
 					options={parodyOptions}
 					value={filters.parody}
-					onValueChange={(v) => setMultiParam('parody', v)}
+					onValueChange={(v) => updateListMultiParam('parody', v)}
 					placeholder="Add parody..."
 					searchPlaceholder="Search parodies..."
 					emptyText="No parodies found."
@@ -285,7 +257,7 @@
 				<MultiCombobox
 					options={circleOptions}
 					value={filters.circle}
-					onValueChange={(v) => setMultiParam('circle', v)}
+					onValueChange={(v) => updateListMultiParam('circle', v)}
 					placeholder="Add circle..."
 					searchPlaceholder="Search circles..."
 					emptyText="No circles found."
@@ -317,7 +289,7 @@
 								: `Filter by ${n} star${n === 1 ? '' : 's'}`}
 							aria-pressed={ratingValue === n}
 							onmouseenter={() => (hoveredStar = n)}
-							onclick={() => setParam('rating', ratingValue === n ? '' : String(n))}
+							onclick={() => updateListParam('rating', ratingValue === n ? '' : String(n))}
 						>
 							<Star
 								class={cn(
@@ -339,12 +311,12 @@
 			<Sidebar.GroupContent class="mt-1">
 				<Select.Root
 					type="single"
-					value={filters.read_status || ANY}
-					onValueChange={(v) => setParam('read_status', v)}
+					value={filters.read_status || ANY_FILTER}
+					onValueChange={(v) => updateListParam('read_status', v)}
 				>
 					<Select.Trigger class="w-full">{readStatusLabel}</Select.Trigger>
 					<Select.Content>
-						{#each readStatusOptions as opt (opt.value)}
+						{#each READ_STATUS_OPTIONS as opt (opt.value)}
 							<Select.Item value={opt.value} label={opt.label}>{opt.label}</Select.Item>
 						{/each}
 					</Select.Content>
@@ -360,8 +332,8 @@
 			<Sidebar.GroupContent class="mt-1">
 				<Select.Root
 					type="single"
-					value={filters.has_phash || ANY}
-					onValueChange={(v) => setParam('has_phash', v)}
+					value={filters.has_phash || ANY_FILTER}
+					onValueChange={(v) => updateListParam('has_phash', v)}
 				>
 					<Select.Trigger class="w-full">{phashLabel}</Select.Trigger>
 					<Select.Content>

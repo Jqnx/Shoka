@@ -8,6 +8,7 @@
 		BookOpen,
 		Drama,
 		House,
+		Images,
 		Library,
 		List,
 		Mic,
@@ -116,6 +117,8 @@
 									>
 										{#if library.type === 'audio'}
 											<AudioLines />
+										{:else if library.type === 'imageset'}
+											<Images />
 										{:else}
 											<Library />
 										{/if}

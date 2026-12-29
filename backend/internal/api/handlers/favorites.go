@@ -23,12 +23,14 @@ func NewFavoriteHandler(queries *sqlc.Queries, log *slog.Logger) *FavoriteHandle
 	}
 }
 
-// FavoriteImageItem is one favorited archive page or audio gallery image in
-// the cross-library feed. Kind is "archive" or "audio"; the id field for the
-// other kind is empty, and PageIndex is that work's 0-based page/image index.
+// FavoriteImageItem is one favorited archive page, image-set page, or audio
+// gallery image in the cross-library feed. Kind is "archive", "imageset", or
+// "audio"; the id fields for other kinds are empty, and PageIndex is that
+// work's 0-based page/image index.
 type FavoriteImageItem struct {
 	Kind        string `json:"kind"`
 	ArchiveID   string `json:"archive_id,omitempty"`
+	ImagesetID  string `json:"imageset_id,omitempty"`
 	AudioID     string `json:"audio_id,omitempty"`
 	Title       string `json:"title"`
 	PageCount   int    `json:"page_count"`
@@ -49,8 +51,8 @@ type FavoriteImageListResponse struct {
 
 // GetFavoritePages godoc
 //
-//	@Summary		List the current user's favorited archive pages and audio images
-//	@Description	Newest first across both media. Items whose source has since shrunk past the index are omitted.
+//	@Summary		List the current user's favorited archive pages, image-set pages, and audio images
+//	@Description	Newest first across all media. Items whose source has since shrunk past the index are omitted.
 //	@Tags			favorites
 //	@Produce		json
 //	@Param			page	query		int	false	"Page number (default 1)"
@@ -95,6 +97,7 @@ func (h *FavoriteHandler) GetFavoritePages(w http.ResponseWriter, r *http.Reques
 		items = append(items, FavoriteImageItem{
 			Kind:        row.Kind,
 			ArchiveID:   row.ArchiveID,
+			ImagesetID:  row.ImagesetID,
 			AudioID:     row.AudioID,
 			Title:       row.Title,
 			PageCount:   int(row.ItemCount),

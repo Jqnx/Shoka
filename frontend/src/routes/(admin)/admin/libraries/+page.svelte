@@ -7,7 +7,7 @@
 	import { page } from '$app/state';
 	import { can } from '$lib/auth/permissions';
 	import { cn } from '$lib/utils.js';
-	import type { Library } from '$lib/types';
+	import { libraryTypeLabel, type Library } from '$lib/types';
 	import { Ellipsis, FolderOpen, ImageUp, RefreshCw, Settings, Trash2 } from '@lucide/svelte';
 
 	let { data, form } = $props();
@@ -20,10 +20,6 @@
 	let deleteTarget = $state<Library | null>(null);
 	let regenerating = $state<string | null>(null);
 	let scanningAll = $state(false);
-
-	function typeLabel(type: string) {
-		return type.charAt(0).toUpperCase() + type.slice(1);
-	}
 </script>
 
 <svelte:head>
@@ -66,7 +62,7 @@
 		<p class="mt-4 text-sm text-destructive">{form.error}</p>
 	{:else if form?.action === 'regenerateCovers' && form.success}
 		<p class="mt-4 text-sm text-muted-foreground">
-			Cover generation enqueued for the library's archives.
+			Cover generation enqueued for the library's items.
 		</p>
 	{:else if form?.action === 'scanAll' && form.success}
 		<p class="mt-4 text-sm text-muted-foreground">Scans enqueued.</p>
@@ -92,7 +88,9 @@
 						<div class="flex items-center gap-2">
 							<span class="truncate font-medium">{library.name}</span>
 						</div>
-						<p class="mt-0.5 truncate text-sm text-muted-foreground">{typeLabel(library.type)}</p>
+						<p class="mt-0.5 truncate text-sm text-muted-foreground">
+							{libraryTypeLabel(library.type)}
+						</p>
 					</div>
 
 					<div class="flex shrink-0 items-center gap-2">
@@ -168,7 +166,7 @@
 		<AlertDialog.Header>
 			<AlertDialog.Title>Delete library "{deleteTarget?.name}"?</AlertDialog.Title>
 			<AlertDialog.Description>
-				This removes all its archives from Shoka, but not from disk.
+				This removes all its items from Shoka, but not from disk.
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<form

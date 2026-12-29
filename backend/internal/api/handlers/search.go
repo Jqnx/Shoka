@@ -66,6 +66,12 @@ type SearchArchiveResponse struct {
 	Total int64             `json:"total"`
 }
 
+// SearchImagesetResponse is the image-set category of a search result.
+type SearchImagesetResponse struct {
+	Items []ImagesetResponse `json:"items"`
+	Total int64              `json:"total"`
+}
+
 // SearchAudioResponse is the voice-work category of a search result.
 type SearchAudioResponse struct {
 	Items []AudioListItem `json:"items"`
@@ -75,13 +81,14 @@ type SearchAudioResponse struct {
 // SearchResponse groups results by category, each independently capped and
 // counted - see SearchHandler.Search.
 type SearchResponse struct {
-	Archives   SearchArchiveResponse `json:"archives"`
-	Audio      SearchAudioResponse   `json:"audio"`
-	Artists    SearchEntityResponse  `json:"artists"`
-	Circles    SearchEntityResponse  `json:"circles"`
-	Tags       SearchEntityResponse  `json:"tags"`
-	Parodies   SearchEntityResponse  `json:"parodies"`
-	Characters SearchEntityResponse  `json:"characters"`
+	Archives   SearchArchiveResponse  `json:"archives"`
+	Imagesets  SearchImagesetResponse `json:"imagesets"`
+	Audio      SearchAudioResponse    `json:"audio"`
+	Artists    SearchEntityResponse   `json:"artists"`
+	Circles    SearchEntityResponse   `json:"circles"`
+	Tags       SearchEntityResponse   `json:"tags"`
+	Parodies   SearchEntityResponse   `json:"parodies"`
+	Characters SearchEntityResponse   `json:"characters"`
 }
 
 // emptySearchResponse is what Search returns for a query too short to
@@ -90,6 +97,7 @@ type SearchResponse struct {
 func emptySearchResponse() SearchResponse {
 	return SearchResponse{
 		Archives:   SearchArchiveResponse{Items: []ArchiveResponse{}},
+		Imagesets:  SearchImagesetResponse{Items: []ImagesetResponse{}},
 		Audio:      SearchAudioResponse{Items: []AudioListItem{}},
 		Artists:    SearchEntityResponse{Items: []SearchEntityResult{}},
 		Circles:    SearchEntityResponse{Items: []SearchEntityResult{}},
@@ -110,11 +118,11 @@ func toSearchEntityResponse(items []database.EntitySearchResult, total int64) Se
 
 // Search godoc
 //
-//	@Summary		Search across archives, voice works, artists, tags, parodies, circles and characters
-//	@Description	Substring match (min 3 characters - shorter values return every category empty) over each category's name. Archives and voice works span every library the caller may access unless `library_id` is given, in which case both are scoped to it. Artist/tag/parody/circle/character are global entities (not library-scoped), so those five categories search the whole install. Each category is independently capped at `limit` and separately counted via its `total`, for a "N more" affordance per category.
+//	@Summary		Search across archives, image sets, voice works, artists, tags, parodies, circles and characters
+//	@Description	Substring match (min 3 characters - shorter values return every category empty) over each category's name. Archives, image sets, and voice works span every library the caller may access unless `library_id` is given, in which case all are scoped to it. Artist/tag/parody/circle/character are global entities (not library-scoped), so those five categories search the whole install. Each category is independently capped at `limit` and separately counted via its `total`, for a "N more" affordance per category.
 //	@Tags			search
 //	@Produce		json
-//	@Param			library_id	query		string	false	"Restrict archive and voice-work results to this library; omit to search every accessible library"
+//	@Param			library_id	query		string	false	"Restrict archive, image-set, and voice-work results to this library; omit to search every accessible library"
 //	@Param			q			query		string	true	"Search query (substring match, min 3 characters)"
 //	@Param			limit		query		int		false	"Max results per category"	default(5)
 //	@Success		200	{object}	SearchResponse
@@ -140,6 +148,12 @@ func (h *SearchHandler) Search(w http.ResponseWriter, r *http.Request) {
 		Offset:    0,
 		UserID:    userID,
 	}
+	imagesetFilter := database.ImagesetFilter{
+		LibraryID: libraryID,
+		Query:     query,
+		Limit:     int64(limit),
+		UserID:    userID,
+	}
 	audioFilter := database.AudioFilter{
 		LibraryID: libraryID,
 		Query:     query,
@@ -147,7 +161,7 @@ func (h *SearchHandler) Search(w http.ResponseWriter, r *http.Request) {
 		UserID:    userID,
 	}
 
-	if !scopeArchiveFilter(scope, &archiveFilter) || !scopeAudioFilter(scope, &audioFilter) {
+	if !scopeArchiveFilter(scope, &archiveFilter) || !scopeImagesetFilter(scope, &imagesetFilter) || !scopeAudioFilter(scope, &audioFilter) {
 		response.NotFound(w, "library not found")
 		return
 	}
@@ -169,6 +183,22 @@ func (h *SearchHandler) Search(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.logger.Error("build archive search responses failed", "error", err)
 		response.InternalError(w, "failed to search archives")
+
+		return
+	}
+
+	imagesetRows, imagesetTotal, err := database.ListImagesets(ctx, h.db, imagesetFilter)
+	if err != nil {
+		h.logger.Error("search imagesets failed", "error", err)
+		response.InternalError(w, "failed to search image sets")
+
+		return
+	}
+
+	imagesetItems, err := buildImagesetListResponses(ctx, h.queries, h.processor, userID, imagesetRows)
+	if err != nil {
+		h.logger.Error("build imageset search responses failed", "error", err)
+		response.InternalError(w, "failed to search image sets")
 
 		return
 	}
@@ -205,6 +235,7 @@ func (h *SearchHandler) Search(w http.ResponseWriter, r *http.Request) {
 
 	response.JSON(w, http.StatusOK, SearchResponse{
 		Archives:   SearchArchiveResponse{Items: archiveItems, Total: archiveTotal},
+		Imagesets:  SearchImagesetResponse{Items: imagesetItems, Total: imagesetTotal},
 		Audio:      SearchAudioResponse{Items: audioItems, Total: audioTotal},
 		Artists:    entities["artist"],
 		Circles:    entities["circle"],

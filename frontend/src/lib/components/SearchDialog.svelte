@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import { AudioLines, Search, Loader2 } from '@lucide/svelte';
 	import ArchiveCover from '$lib/components/ArchiveCover.svelte';
+	import { jsonOr } from '$lib/api';
 	import { audioCoverSrc } from '$lib/types';
 	import type { SearchEntityResult, SearchResponse } from '$lib/types';
 
@@ -16,6 +17,7 @@
 
 	const EMPTY_RESULTS: SearchResponse = {
 		archives: { items: [], total: 0 },
+		imagesets: { items: [], total: 0 },
 		audio: { items: [], total: 0 },
 		artists: { items: [], total: 0 },
 		circles: { items: [], total: 0 },
@@ -39,6 +41,7 @@
 	const hasResults = $derived(
 		!!results &&
 			(results.archives.items.length > 0 ||
+				results.imagesets.items.length > 0 ||
 				results.audio.items.length > 0 ||
 				results.artists.items.length > 0 ||
 				results.circles.items.length > 0 ||
@@ -49,7 +52,15 @@
 
 	const resultsHref = $derived(`${resolve('/search')}?q=${encodeURIComponent(trimmed)}`);
 
-	const fromParam = $derived(encodeURIComponent(page.url.pathname + page.url.search));
+	const fromParam = $derived.by(() => {
+		const url = new URL(page.url.href);
+		const stateTab = page.state?.tab;
+
+		if (stateTab && stateTab !== 'archives') url.searchParams.set('tab', stateTab);
+		else if (stateTab === 'archives') url.searchParams.delete('tab');
+
+		return encodeURIComponent(url.pathname + url.search);
+	});
 
 	async function fetchResults(value: string) {
 		const q = value.trim();
@@ -67,8 +78,7 @@
 			});
 			const res = await fetch(`/api/search?${params}`);
 			if (id !== requestId) return;
-			const data: SearchResponse = res.ok ? await res.json() : EMPTY_RESULTS;
-			results = data;
+			results = await jsonOr<SearchResponse>(res, EMPTY_RESULTS);
 		} finally {
 			if (id === requestId) loading = false;
 		}
@@ -137,11 +147,11 @@
 	bind:open
 	shouldFilter={false}
 	title="Search everything"
-	description="Search archives and voice works by title, artist, tag, parody, character, circle, or voice actor."
+	description="Search archives, image sets, and voice works by title, artist, tag, parody, character, circle, or voice actor."
 	class="top-[15%] sm:max-w-4xl [&_[data-slot=input-group]]:h-11!"
 >
 	<Command.Input
-		placeholder="Search archives and voice works..."
+		placeholder="Search archives, image sets, and voice works..."
 		value={query}
 		class="text-base"
 		oninput={(e) => handleInput(e.currentTarget.value)}
@@ -193,6 +203,36 @@
 									{#if archive.artists?.length}
 										<p class="truncate text-sm text-muted-foreground">
 											{archive.artists.join(', ')}
+										</p>
+									{/if}
+								</div>
+							</Command.LinkItem>
+						{/each}
+					</Command.Group>
+				{/if}
+
+				{#if results?.imagesets.items.length}
+					<Command.Group heading="Image sets">
+						{#each results.imagesets.items as imageset (imageset.id)}
+							<Command.LinkItem
+								value={`imageset-${imageset.id}`}
+								href={`${resolve(`/imageset/${imageset.id}`)}?from=${fromParam}`}
+								onSelect={() => (open = false)}
+								class="gap-3 py-2"
+							>
+								<div class="relative h-16 w-11 shrink-0 overflow-hidden rounded bg-muted">
+									<ArchiveCover
+										archive={imageset}
+										kind="imageset"
+										watch={false}
+										class="size-full object-cover"
+									/>
+								</div>
+								<div class="min-w-0">
+									<p class="truncate text-base font-medium">{imageset.title}</p>
+									{#if imageset.artists?.length}
+										<p class="truncate text-sm text-muted-foreground">
+											{imageset.artists.join(', ')}
 										</p>
 									{/if}
 								</div>

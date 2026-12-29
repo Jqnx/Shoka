@@ -1,8 +1,9 @@
 <script lang="ts">
-	import * as Pagination from '$lib/components/ui/pagination';
 	import * as Sidebar from '$lib/components/ui/sidebar';
 	import * as Select from '$lib/components/ui/select';
-	import ArchiveCard from '$lib/components/ArchiveCard.svelte';
+	import LibraryCardGrid from '$lib/components/LibraryCardGrid.svelte';
+	import LibraryToolbar from '$lib/components/LibraryToolbar.svelte';
+	import ListPagination from '$lib/components/ListPagination.svelte';
 	import ArchivesSidebar from '$lib/components/ArchivesSidebar.svelte';
 	import FiltersTrigger from '$lib/components/FiltersTrigger.svelte';
 	import { Button } from '$lib/components/ui/button';
@@ -12,6 +13,12 @@
 	import ReadingListDialog from '$lib/components/ReadingListDialog.svelte';
 	import { libraryView } from '$lib/libraryView.svelte';
 	import {
+		DEFAULT_SORT,
+		currentShuffleHref,
+		goToListPage,
+		updateListParam
+	} from '$lib/listFilters';
+	import {
 		Search,
 		CheckSquare,
 		Square,
@@ -19,10 +26,7 @@
 		Check,
 		RotateCcw,
 		Sparkles,
-		Shuffle,
 		ListPlus,
-		LayoutGrid,
-		List,
 		ArrowDown,
 		ArrowUp
 	} from '@lucide/svelte';
@@ -30,8 +34,7 @@
 	import type { ActionResult } from '@sveltejs/kit';
 	import type { ActionData, PageData } from './$types';
 	import { cn } from '$lib/utils.js';
-	import { goto, afterNavigate } from '$app/navigation';
-	import { resolve } from '$app/paths';
+	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { can } from '$lib/auth/permissions';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -42,11 +45,7 @@
 
 	const canEdit = $derived(can(page.data.user, { archive: ['update'] }));
 
-	const shuffleHref = $derived.by(() => {
-		const params = new URLSearchParams(page.url.searchParams);
-		params.set('shuffle', '1');
-		return resolve(`${page.url.pathname}?${params}`);
-	});
+	const shuffleHref = $derived.by(currentShuffleHref);
 	const canFetchMetadata = $derived(can(page.data.user, { metadata: ['fetch'] }));
 
 	let selectionMode = $state(false);
@@ -140,20 +139,10 @@
 		if (e.key === 'Escape' && selectionMode) exitSelection();
 	}
 
-	const DEFAULT_SORT = 'created_at_desc';
-
 	const sortValue = $derived(data.filters.sort || DEFAULT_SORT);
 	const sortLabel = $derived(
 		data.sortOptions.find((opt) => opt.value === sortValue)?.display_name ?? 'Sort'
 	);
-
-	function updateParam(name: string, value: string | null) {
-		const params = new URLSearchParams(page.url.searchParams);
-		if (value === null) params.delete(name);
-		else params.set(name, value);
-		params.delete('page');
-		goto(resolve(`${page.url.pathname}?${params}`), { noScroll: true, keepFocus: true });
-	}
 
 	type ColumnSort = 'desc' | 'asc';
 
@@ -165,10 +154,10 @@
 
 	function cycleColumnSort(desc: string, asc: string) {
 		const direction = columnSort(desc, asc);
-		if (direction === null) updateParam('sort', desc);
-		else if (direction === 'desc') updateParam('sort', asc === DEFAULT_SORT ? null : asc);
-		else if (asc === DEFAULT_SORT) updateParam('sort', desc);
-		else updateParam('sort', null);
+		if (direction === null) updateListParam('sort', desc);
+		else if (direction === 'desc') updateListParam('sort', asc === DEFAULT_SORT ? null : asc);
+		else if (asc === DEFAULT_SORT) updateListParam('sort', desc);
+		else updateListParam('sort', null);
 	}
 </script>
 
@@ -363,7 +352,7 @@
 
 					<ReadingListDialog
 						bind:open={readingListsOpen}
-						archiveIds={selectedList}
+						itemIds={selectedList}
 						onAdded={exitSelection}
 						returnFocusTo={() =>
 							bulkActionsTrigger?.isConnected ? bulkActionsTrigger : pageHeader}
@@ -384,63 +373,14 @@
 						{/if}
 					</Button>
 				{:else}
-					{#if data.total > 0}
-						<Button
-							href={shuffleHref}
-							variant="outline"
-							size="sm"
-							class="h-8 gap-1.5"
-							aria-label="Shuffle"
-							data-sveltekit-preload-data="tap"
-						>
-							<Shuffle class="size-3.5" />
-						</Button>
-					{/if}
-
-					<Select.Root
-						type="single"
-						value={sortValue}
-						onValueChange={(v) => updateParam('sort', v)}
-					>
-						<Select.Trigger class="h-8 w-[190px]">
-							{sortLabel}
-						</Select.Trigger>
-						<Select.Content>
-							<Select.Group>
-								<Select.Label>Sort</Select.Label>
-								{#each data.sortOptions as opt (opt.value)}
-									<Select.Item value={opt.value} label={opt.display_name}>
-										{opt.display_name}
-									</Select.Item>
-								{/each}
-							</Select.Group>
-						</Select.Content>
-					</Select.Root>
-
-					<div
-						class="inline-flex items-center gap-0.5 rounded-md border border-border p-0.5"
-						role="group"
-						aria-label="View layout"
-					>
-						<Button
-							variant={libraryView.view === 'grid' ? 'secondary' : 'ghost'}
-							size="icon-sm"
-							aria-label="Grid view"
-							aria-pressed={libraryView.view === 'grid'}
-							onclick={() => libraryView.set('grid')}
-						>
-							<LayoutGrid class="size-3.5" />
-						</Button>
-						<Button
-							variant={libraryView.view === 'list' ? 'secondary' : 'ghost'}
-							size="icon-sm"
-							aria-label="List view"
-							aria-pressed={libraryView.view === 'list'}
-							onclick={() => libraryView.set('list')}
-						>
-							<List class="size-3.5" />
-						</Button>
-					</div>
+					<LibraryToolbar
+						total={data.total}
+						{shuffleHref}
+						sortOptions={data.sortOptions}
+						{sortValue}
+						{sortLabel}
+						onSortChange={(v) => updateListParam('sort', v)}
+					/>
 
 					<FiltersTrigger />
 				{/if}
@@ -494,60 +434,21 @@
 						</div>
 					</div>
 				{/if}
-				<div
-					class={libraryView.view === 'grid'
-						? 'grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8'
-						: 'flex flex-col gap-1'}
-				>
-					{#each data.archives as archive (archive.id)}
-						<ArchiveCard
-							{archive}
-							layout={libraryView.view}
-							{selectionMode}
-							selected={selectedIds.has(archive.id)}
-							onLongPress={startSelection}
-							onToggle={toggleSelection}
-						/>
-					{/each}
-				</div>
+				<LibraryCardGrid
+					items={data.archives}
+					{selectionMode}
+					isSelected={(id) => selectedIds.has(id)}
+					onLongPress={startSelection}
+					onToggle={toggleSelection}
+				/>
 			{/if}
 
-			{#if data.total > data.limit}
-				<div class="mt-8">
-					<Pagination.Root
-						count={data.total}
-						perPage={data.limit}
-						page={data.page}
-						onPageChange={(p) => {
-							const params = new URLSearchParams(page.url.searchParams);
-							params.set('page', String(p));
-							goto(resolve(`${page.url.pathname}?${params}`), { noScroll: true });
-						}}
-					>
-						{#snippet children({ pages })}
-							<Pagination.Content>
-								<Pagination.Item>
-									<Pagination.Previous />
-								</Pagination.Item>
-								{#each pages as p (p.key)}
-									{#if p.type === 'ellipsis'}
-										<Pagination.Item>
-											<Pagination.Ellipsis />
-										</Pagination.Item>
-									{:else}
-										<Pagination.Item>
-											<Pagination.Link page={p} isActive={data.page === p.value} />
-										</Pagination.Item>
-									{/if}
-								{/each}
-								<Pagination.Item>
-									<Pagination.Next />
-								</Pagination.Item>
-							</Pagination.Content>
-						{/snippet}
-					</Pagination.Root>
-				</div>
-			{/if}
+			<ListPagination
+				count={data.total}
+				perPage={data.limit}
+				page={data.page}
+				onPageChange={goToListPage}
+			/>
 		</div>
 	</Sidebar.Inset>
 

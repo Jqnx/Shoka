@@ -20,6 +20,7 @@ const (
 // Resources.
 const (
 	ResourceArchive     = "archive"
+	ResourceImageset    = "imageset"
 	ResourceAudio       = "audio"
 	ResourceMetadata    = "metadata"
 	ResourceTaxonomy    = "taxonomy"
@@ -65,6 +66,11 @@ var (
 	ArchiveDelete    = Permission{ResourceArchive, ActionDelete}
 	ArchiveCover     = Permission{ResourceArchive, ActionCover}
 	ArchiveThumbnail = Permission{ResourceArchive, ActionThumbnail}
+
+	ImagesetUpdate    = Permission{ResourceImageset, ActionUpdate}
+	ImagesetDelete    = Permission{ResourceImageset, ActionDelete}
+	ImagesetCover     = Permission{ResourceImageset, ActionCover}
+	ImagesetThumbnail = Permission{ResourceImageset, ActionThumbnail}
 
 	AudioUpdate = Permission{ResourceAudio, ActionUpdate}
 	AudioCover  = Permission{ResourceAudio, ActionCover}
@@ -115,6 +121,10 @@ var allPermissions = []Permission{
 	ArchiveDelete,
 	ArchiveCover,
 	ArchiveThumbnail,
+	ImagesetUpdate,
+	ImagesetDelete,
+	ImagesetCover,
+	ImagesetThumbnail,
 	AudioUpdate,
 	AudioCover,
 	MetadataFetch,

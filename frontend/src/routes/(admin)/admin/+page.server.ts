@@ -2,6 +2,7 @@ import type { PageServerLoad } from './$types';
 import type { JobSnapshot, Library } from '$lib/types';
 import { count } from 'drizzle-orm';
 import { can } from '$lib/auth/permissions';
+import { jsonOr } from '$lib/server/api';
 import { db } from '$lib/server/db';
 import { user as userTable } from '$lib/server/db/auth.schema';
 
@@ -17,13 +18,12 @@ export const load: PageServerLoad = async ({ fetch, locals }) => {
 		canListUsers ? db.select({ total: count() }).from(userTable) : null
 	]);
 
-	const libraries: Library[] = res.ok ? await res.json() : [];
+	const libraries = await jsonOr<Library[]>(res, []);
 
 	// null counts mean the queue could not be read - the card says so instead
 	// of reporting an idle queue.
-	const jobCounts: JobSnapshot['counts'] | null = jobsRes?.ok
-		? ((await jobsRes.json()) as JobSnapshot).counts
-		: null;
+	const jobSnapshot = jobsRes ? await jsonOr<JobSnapshot | null>(jobsRes, null) : null;
+	const jobCounts = jobSnapshot?.counts ?? null;
 
 	return {
 		libraries,

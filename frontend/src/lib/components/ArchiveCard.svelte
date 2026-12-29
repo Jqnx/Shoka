@@ -5,10 +5,12 @@
 	import { Badge } from '$lib/components/ui/badge';
 	import { progressPercent } from '$lib/progress';
 	import { Check } from '@lucide/svelte';
-	import type { Archive } from '$lib/types';
+	import type { Archive, Imageset } from '$lib/types';
+	import { workKinds, type PageWorkKind } from '$lib/workKind';
 
 	let {
 		archive,
+		kind = 'archive',
 		selectionMode = false,
 		selected = false,
 		lift = true,
@@ -16,7 +18,8 @@
 		onLongPress,
 		onToggle
 	}: {
-		archive: Archive;
+		kind?: PageWorkKind;
+		archive: Archive | Imageset;
 		/** When true, a plain click toggles selection instead of navigating. */
 		selectionMode?: boolean;
 		selected?: boolean;
@@ -32,8 +35,18 @@
 	// Carries the current list page (sort/filters/pagination and all) through
 	// to the archive detail page, so its "back" link can return here exactly
 	// as left, instead of a bare library link.
-	const from = $derived(page.url.pathname + page.url.search);
-	const href = $derived(resolve(`/a/${archive.id}?from=${encodeURIComponent(from)}`));
+	const from = $derived.by(() => {
+		const url = new URL(page.url.href);
+		const stateTab = page.state?.tab;
+
+		if (stateTab && stateTab !== 'archives') url.searchParams.set('tab', stateTab);
+		else if (stateTab === 'archives') url.searchParams.delete('tab');
+
+		return url.pathname + url.search;
+	});
+	const href = $derived(
+		resolve(`${workKinds[kind].detailPath}/${archive.id}?from=${encodeURIComponent(from)}`)
+	);
 	const progressLabel = $derived.by(() => {
 		if (!archive.progress) return '—';
 		if (archive.progress.completed) return 'Completed';
@@ -148,6 +161,7 @@
 	>
 		<ArchiveCover
 			{archive}
+			{kind}
 			mouseOnly={onLongPress !== undefined}
 			class="absolute inset-0 size-full object-cover"
 		/>

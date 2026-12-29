@@ -11,6 +11,7 @@ import { defaultStatements } from 'better-auth/plugins/admin/access';
 export const statement = {
 	...defaultStatements,
 	archive: ['update', 'delete', 'cover', 'thumbnail'],
+	imageset: ['update', 'delete', 'cover', 'thumbnail'],
 	audio: ['update', 'cover'],
 	metadata: ['fetch', 'apply', 'write'],
 	taxonomy: ['create', 'update', 'delete'],

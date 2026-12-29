@@ -1,7 +1,7 @@
 import { error, fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import type { Library, LibraryType } from '$lib/types';
-import { errorMessage } from '$lib/server/api';
+import { errorMessage, jsonOr } from '$lib/server/api';
 import { guard } from '$lib/server/guard';
 import { can } from '$lib/auth/permissions';
 
@@ -13,8 +13,8 @@ export const load: PageServerLoad = async ({ fetch, locals }) => {
 		fetch('/api/libraries/types')
 	]);
 
-	const libraries: Library[] = librariesRes.ok ? await librariesRes.json() : [];
-	const libraryTypes: LibraryType[] = typesRes.ok ? await typesRes.json() : [];
+	const libraries = await jsonOr<Library[]>(librariesRes, []);
+	const libraryTypes = await jsonOr<LibraryType[]>(typesRes, []);
 
 	return { libraries, libraryTypes };
 };

@@ -40,6 +40,14 @@ from (
            or a.library_id in (select library_id from library_access where user_id = ?1))
     union all
     select 1
+    from imageset_favorite_page as ifp
+    join imageset as iset on iset.id = ifp.imageset_id
+    where ifp.user_id = ?1
+      and ifp.page_index < iset.page_count
+      and (?2 = 1
+           or iset.library_id in (select library_id from library_access where user_id = ?1))
+    union all
+    select 1
     from audio_image_favorite as af
     join audio as au on au.id = af.audio_id
     where af.user_id = ?1
@@ -103,10 +111,11 @@ func (q *Queries) GetFavoritePageIndices(ctx context.Context, arg GetFavoritePag
 const getUserFavoriteImageList = `-- name: GetUserFavoriteImageList :many
 ;
 
-select kind, archive_id, audio_id, title, item_count, item_index, favorited_at, updated_at
+select kind, archive_id, imageset_id, audio_id, title, item_count, item_index, favorited_at, updated_at
 from (
     select 'archive' as kind,
            fp.archive_id as archive_id,
+           '' as imageset_id,
            '' as audio_id,
            a.title as title,
            a.page_count as item_count,
@@ -119,8 +128,25 @@ from (
       and (?2 = 1
            or a.library_id in (select library_id from library_access where user_id = ?1))
     union all
+    select 'imageset' as kind,
+           '' as archive_id,
+           ifp.imageset_id as imageset_id,
+           '' as audio_id,
+           iset.title as title,
+           iset.page_count as item_count,
+           ifp.page_index as item_index,
+           ifp.favorited_at as favorited_at,
+           iset.updated_at as updated_at
+    from imageset_favorite_page as ifp
+    join imageset as iset on iset.id = ifp.imageset_id
+    where ifp.user_id = ?1
+      and ifp.page_index < iset.page_count
+      and (?2 = 1
+           or iset.library_id in (select library_id from library_access where user_id = ?1))
+    union all
     select 'audio' as kind,
            '' as archive_id,
+           '' as imageset_id,
            af.audio_id as audio_id,
            au.title as title,
            (select count(*) from audio_image as ai where ai.audio_id = af.audio_id) as item_count,
@@ -134,7 +160,7 @@ from (
       and (?2 = 1
            or au.library_id in (select library_id from library_access where user_id = ?1))
 )
-order by favorited_at desc, kind asc, archive_id desc, audio_id desc, item_index desc
+order by favorited_at desc, kind asc, archive_id desc, imageset_id desc, audio_id desc, item_index desc
 limit ?4
 offset ?3
 `
@@ -149,6 +175,7 @@ type GetUserFavoriteImageListParams struct {
 type GetUserFavoriteImageListRow struct {
 	Kind        string    `json:"kind"`
 	ArchiveID   string    `json:"archive_id"`
+	ImagesetID  string    `json:"imageset_id"`
 	AudioID     string    `json:"audio_id"`
 	Title       string    `json:"title"`
 	ItemCount   int64     `json:"item_count"`
@@ -180,6 +207,7 @@ func (q *Queries) GetUserFavoriteImageList(ctx context.Context, arg GetUserFavor
 		if err := rows.Scan(
 			&i.Kind,
 			&i.ArchiveID,
+			&i.ImagesetID,
 			&i.AudioID,
 			&i.Title,
 			&i.ItemCount,

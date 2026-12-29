@@ -15,6 +15,8 @@ import (
 // JobTypeCover is the job type that regenerates an archive's cover thumbnail.
 const JobTypeCover = "cover"
 
+const archiveWorkNoun = "archive"
+
 // CoverPayload selects the archive whose cover should be generated and the
 // page to use as the cover.
 type CoverPayload struct {
@@ -27,41 +29,50 @@ type CoverPayload struct {
 	PageIndex int `json:"page_index"`
 }
 
-// NewCoverHandler returns a Handler that renders the chosen page as the
-// archive's cover thumbnail, falling back to page 0 when the requested index
-// is out of range.
-func NewCoverHandler(processor *image.Processor, queries *sqlc.Queries, log *slog.Logger) Handler {
-	log = log.With("component", "cover_job")
+type coverJobSpec struct {
+	noun         string
+	openNoun     string
+	logComponent string
+	logKey       string
+	cacheKey     func(workID string) string
+	gone         func(ctx context.Context, workID string) (bool, error)
+	decode       func(job *Job) (workID, filePath string, pageIndex int, err error)
+}
+
+func newCoverHandler(processor *image.Processor, spec coverJobSpec, log *slog.Logger) Handler {
+	log = log.With("component", spec.logComponent)
 
 	return func(ctx context.Context, job *Job) error {
-		var p CoverPayload
-		if err := job.Decode(&p); err != nil {
-			return fmt.Errorf("decode payload: %w", err)
+		workID, filePath, pageIndex, err := spec.decode(job)
+		if err != nil {
+			return err
 		}
+
+		key := spec.cacheKey(workID)
 
 		// Registered first so it also runs on the early returns below: a
 		// delete that lands between the existence check and the thumbnail
 		// write leaves that write behind, and this reclaims it.
 		defer func() {
-			if gone, err := archiveGone(ctx, queries, p.ArchiveID); err == nil && gone {
-				_ = processor.EvictAll(p.ArchiveID)
+			if gone, err := spec.gone(ctx, workID); err == nil && gone {
+				_ = processor.EvictAll(key)
 			}
 		}()
 
-		gone, err := archiveGone(ctx, queries, p.ArchiveID)
+		gone, err := spec.gone(ctx, workID)
 		if err != nil {
-			return fmt.Errorf("check archive %s: %w", p.ArchiveID, err)
+			return fmt.Errorf("check %s %s: %w", spec.noun, workID, err)
 		}
 
 		if gone {
-			log.Info("archive deleted, skipping cover", "archive_id", p.ArchiveID)
+			log.Info(spec.noun+" deleted, skipping cover", spec.logKey, workID)
 
 			return nil
 		}
 
-		a, err := archive.Open(p.FilePath)
+		a, err := archive.Open(filePath)
 		if err != nil {
-			return fmt.Errorf("open archive: %w", err)
+			return fmt.Errorf("open %s: %w", spec.openNoun, err)
 		}
 		defer func() { _ = a.Close() }()
 
@@ -71,10 +82,10 @@ func NewCoverHandler(processor *image.Processor, queries *sqlc.Queries, log *slo
 		}
 
 		if len(pages) == 0 {
-			return fmt.Errorf("archive %s has no pages", p.ArchiveID)
+			return fmt.Errorf("%s %s has no pages", spec.noun, workID)
 		}
 
-		index := p.PageIndex
+		index := pageIndex
 		if index < 0 || index >= len(pages) {
 			index = 0
 		}
@@ -86,7 +97,7 @@ func NewCoverHandler(processor *image.Processor, queries *sqlc.Queries, log *slo
 			return fmt.Errorf("extract page %d: %w", page.Index, err)
 		}
 
-		if err := processor.GenerateThumbnail(ctx, p.ArchiveID, page.Index, r); err != nil {
+		if err := processor.GenerateThumbnail(ctx, key, page.Index, r); err != nil {
 			_ = r.Close()
 			return err
 		}
@@ -95,4 +106,28 @@ func NewCoverHandler(processor *image.Processor, queries *sqlc.Queries, log *slo
 
 		return nil
 	}
+}
+
+// NewCoverHandler returns a Handler that renders the chosen page as the
+// archive's cover thumbnail, falling back to page 0 when the requested index
+// is out of range.
+func NewCoverHandler(processor *image.Processor, queries *sqlc.Queries, log *slog.Logger) Handler {
+	return newCoverHandler(processor, coverJobSpec{
+		noun:         archiveWorkNoun,
+		openNoun:     archiveWorkNoun,
+		logComponent: "cover_job",
+		logKey:       "archive_id",
+		cacheKey:     func(id string) string { return id },
+		gone: func(ctx context.Context, workID string) (bool, error) {
+			return archiveGone(ctx, queries, workID)
+		},
+		decode: func(job *Job) (string, string, int, error) {
+			var p CoverPayload
+			if err := job.Decode(&p); err != nil {
+				return "", "", 0, fmt.Errorf("decode payload: %w", err)
+			}
+
+			return p.ArchiveID, p.FilePath, p.PageIndex, nil
+		},
+	}, log)
 }

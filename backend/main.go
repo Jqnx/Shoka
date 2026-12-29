@@ -161,6 +161,10 @@ func run(cfg *config.Config, log *slog.Logger) error {
 	worker.Register(jobs.JobTypeAudioMetadata, jobs.NewAudioMetadataHandler(pipeline, queries, db, images, log), 2)
 	worker.Register(jobs.JobTypeAudioThumbnail, jobs.NewAudioThumbnailHandler(images, thumbnails, queries, log), 2)
 	worker.Register(jobs.JobTypeMetadataRemote, jobs.NewRemoteMetadataHandler(pipeline, queries, db, log), 1)
+	worker.Register(jobs.JobTypeImagesetCover, jobs.NewImagesetCoverHandler(images, queries, log), 5)
+	worker.Register(jobs.JobTypeImagesetThumbnail, jobs.NewImagesetThumbnailHandler(images, thumbnails, queries, log), 3)
+	worker.Register(jobs.JobTypeImagesetMetadata, jobs.NewImagesetMetadataHandler(pipeline, queries, db, queue, log), 5)
+	worker.Register(jobs.JobTypeImagesetMetadataRemote, jobs.NewRemoteImagesetMetadataHandler(pipeline, queries, db, log), 1)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

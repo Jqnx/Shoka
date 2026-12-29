@@ -2,12 +2,14 @@
 	import * as AlertDialog from '$lib/components/ui/alert-dialog/index.js';
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
-	import * as Pagination from '$lib/components/ui/pagination';
 	import * as Sidebar from '$lib/components/ui/sidebar';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import ArchiveCard from '$lib/components/ArchiveCard.svelte';
+	import ListPagination from '$lib/components/ListPagination.svelte';
 	import { errorMessage } from '$lib/api';
+	import type { Archive, Imageset } from '$lib/types';
+	import { workKinds, type PageWorkKind } from '$lib/workKind';
 	import { enhance, applyAction } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -25,7 +27,7 @@
 	let deleteError = $state<string | null>(null);
 	let deleting = $state(false);
 
-	let removingId = $state<string | null>(null);
+	let removingKey = $state<string | null>(null);
 	let removeError = $state<string | null>(null);
 	let headerMenuTrigger = $state<HTMLElement | null>(null);
 	let returnFocusTo = $state<HTMLElement | null>(null);
@@ -66,20 +68,24 @@
 		}
 	}
 
-	async function removeArchive(archiveId: string) {
-		if (removingId !== null) return;
+	async function removeWork(kind: PageWorkKind, itemId: string) {
+		if (removingKey !== null) return;
 
-		removingId = archiveId;
+		const key = `${kind}:${itemId}`;
+		const workKind = workKinds[kind];
+		const failure = `Failed to remove ${workKind.itemWord} from reading list.`;
+
+		removingKey = key;
 		removeError = null;
 
 		try {
 			const res = await fetch(
-				`/api/reading-lists/${encodeURIComponent(data.list.id)}/archives/${encodeURIComponent(archiveId)}`,
+				`/api/reading-lists/${encodeURIComponent(data.list.id)}/${workKind.relationSegment}/${encodeURIComponent(itemId)}`,
 				{ method: 'DELETE' }
 			);
 
 			if (!res.ok) {
-				removeError = await errorMessage(res, 'Failed to remove archive from reading list.');
+				removeError = await errorMessage(res, failure);
 				if (res.status === 404) {
 					try {
 						await invalidateAll();
@@ -90,18 +96,18 @@
 				return;
 			}
 		} catch {
-			removeError = 'Failed to remove archive from reading list.';
+			removeError = failure;
 			return;
 		} finally {
-			removingId = null;
+			removingKey = null;
 		}
 
-		// The archive is already removed; a failed page reload must not report
+		// The item is already removed; a failed page reload must not report
 		// the removal itself as failed.
 		try {
 			await invalidateAll();
 		} catch {
-			// The removed archive will disappear on the next successful load.
+			// The removed item will disappear on the next successful load.
 		}
 	}
 
@@ -115,6 +121,35 @@
 <svelte:head>
 	<title>{data.list.name} | Shoka</title>
 </svelte:head>
+
+{#snippet workGrid(kind: PageWorkKind, items: (Archive | Imageset)[])}
+	<div
+		class="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8"
+	>
+		{#each items as item (item.id)}
+			<div
+				class="group/card relative rounded-lg transition-all hover:-translate-y-0.5 hover:shadow-md"
+			>
+				<ArchiveCard archive={item} {kind} lift={false} />
+				<Button
+					type="button"
+					variant="secondary"
+					size="icon-sm"
+					class="pointer-events-none absolute top-2.5 left-1.5 z-10 opacity-0 group-hover/card:pointer-events-auto group-hover/card:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+					aria-label={`Remove ${item.title} from reading list`}
+					disabled={removingKey !== null}
+					onclick={(event) => {
+						event.preventDefault();
+						event.stopPropagation();
+						void removeWork(kind, item.id);
+					}}
+				>
+					<X class="size-3.5" />
+				</Button>
+			</div>
+		{/each}
+	</div>
+{/snippet}
 
 <Sidebar.Provider open={false}>
 	<Sidebar.Inset class="bg-transparent">
@@ -130,8 +165,8 @@
 				</Button>
 				<h1 class="truncate text-base font-semibold">{data.list.name}</h1>
 				<span class="shrink-0 text-sm text-muted-foreground">
-					{data.total}
-					{data.total === 1 ? 'archive' : 'archives'}
+					{data.list.archive_count + data.list.imageset_count}
+					{data.list.archive_count + data.list.imageset_count === 1 ? 'item' : 'items'}
 				</span>
 			</div>
 			<DropdownMenu.Root>
@@ -166,74 +201,33 @@
 				<p class="mb-3 text-sm text-destructive" role="alert">{removeError}</p>
 			{/if}
 
-			{#if data.archives.length === 0}
+			{#if data.archives.length === 0 && data.imagesets.length === 0}
 				<div class="flex flex-col items-center justify-center py-24 text-center">
 					<List class="mb-3 size-10 text-muted-foreground/40" />
 					<p class="text-base font-medium text-foreground">This reading list is empty</p>
 					<p class="mt-1 text-sm text-muted-foreground">
-						Add archives from an archive's page or its right-click menu.
+						Add archives or image sets from their detail pages or right-click menus.
 					</p>
 				</div>
 			{:else}
-				<div
-					class="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8"
-				>
-					{#each data.archives as archive (archive.id)}
-						<div
-							class="group/card relative rounded-lg transition-all hover:-translate-y-0.5 hover:shadow-md"
-						>
-							<ArchiveCard {archive} lift={false} />
-							<Button
-								type="button"
-								variant="secondary"
-								size="icon-sm"
-								class="pointer-events-none absolute top-2.5 left-1.5 z-10 opacity-0 group-hover/card:pointer-events-auto group-hover/card:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
-								aria-label={`Remove ${archive.title} from reading list`}
-								disabled={removingId !== null}
-								onclick={(event) => {
-									event.preventDefault();
-									event.stopPropagation();
-									void removeArchive(archive.id);
-								}}
-							>
-								<X class="size-3.5" />
-							</Button>
-						</div>
-					{/each}
-				</div>
-
-				{#if data.total > data.limit}
-					<div class="mt-8">
-						<Pagination.Root
-							count={data.total}
-							perPage={data.limit}
-							page={data.page}
-							onPageChange={goToPage}
-						>
-							{#snippet children({ pages })}
-								<Pagination.Content>
-									<Pagination.Item>
-										<Pagination.Previous />
-									</Pagination.Item>
-									{#each pages as p (p.key)}
-										{#if p.type === 'ellipsis'}
-											<Pagination.Item>
-												<Pagination.Ellipsis />
-											</Pagination.Item>
-										{:else}
-											<Pagination.Item>
-												<Pagination.Link page={p} isActive={data.page === p.value} />
-											</Pagination.Item>
-										{/if}
-									{/each}
-									<Pagination.Item>
-										<Pagination.Next />
-									</Pagination.Item>
-								</Pagination.Content>
-							{/snippet}
-						</Pagination.Root>
-					</div>
+				{#if data.archives.length > 0}
+					{#if data.imagesets.length > 0}
+						<h2 class="mb-3 text-sm font-semibold">Archives</h2>
+					{/if}
+					{@render workGrid('archive', data.archives)}
 				{/if}
+
+				{#if data.imagesets.length > 0}
+					<h2 class="mt-6 mb-3 text-sm font-semibold">Image sets</h2>
+					{@render workGrid('imageset', data.imagesets)}
+				{/if}
+
+				<ListPagination
+					count={Math.max(data.total, data.imagesetTotal)}
+					perPage={data.limit}
+					page={data.page}
+					onPageChange={goToPage}
+				/>
 			{/if}
 		</div>
 	</Sidebar.Inset>
@@ -321,7 +315,7 @@
 		<AlertDialog.Header>
 			<AlertDialog.Title>Delete "{data.list.name}"?</AlertDialog.Title>
 			<AlertDialog.Description>
-				This removes the reading list. The archives in it are not deleted.
+				This removes the reading list. Its archives and image sets are not deleted.
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<form

@@ -13,6 +13,7 @@
 		ReadingList,
 		ReadingListCollection
 	} from '$lib/types';
+	import { workKinds, type PageWorkKind } from '$lib/workKind';
 
 	type BulkResult = {
 		requested: number;
@@ -21,21 +22,29 @@
 	};
 
 	let {
-		archiveId,
-		archiveIds,
+		kind = 'archive',
+		itemId,
+		itemIds,
 		onClose,
 		onAdded,
 		returnFocusTo
 	}: {
-		archiveId?: string;
-		archiveIds?: string[];
+		kind?: PageWorkKind;
+		itemId?: string;
+		itemIds?: string[];
 		onClose: () => void;
 		onAdded: () => void;
 		returnFocusTo?: () => HTMLElement | null;
 	} = $props();
 
-	const singleMode = $derived(archiveId !== undefined);
-	const selectedCount = $derived(archiveIds?.length ?? 0);
+	const singleMode = $derived(itemId !== undefined);
+	const selectedCount = $derived(itemIds?.length ?? 0);
+	const workKind = $derived(workKinds[kind]);
+	const apiBase = $derived(workKind.apiBase);
+	const itemWord = $derived(workKind.itemWord);
+	const itemsWord = $derived(workKind.itemsWord);
+	const itemPath = $derived(workKind.relationSegment);
+	const countKey = $derived(workKind.countKey);
 
 	let lists = $state<ArchiveReadingList[]>([]);
 	let loading = $state(true);
@@ -102,7 +111,7 @@
 
 		try {
 			const url = singleMode
-				? `/api/archives/${encodeURIComponent(archiveId ?? '')}/reading-lists`
+				? `${apiBase}/${encodeURIComponent(itemId ?? '')}/reading-lists`
 				: '/api/reading-lists';
 			const res = await fetch(url);
 			if (request !== listRequest || !active) return;
@@ -136,17 +145,18 @@
 	});
 
 	async function toggleList(list: ArchiveReadingList, member: boolean) {
-		if (!singleMode || archiveId === undefined || pendingId !== null) return;
+		if (!singleMode || itemId === undefined || pendingId !== null) return;
 
 		const focusTarget = captureFocus();
 		actionError = null;
 		const previousCount = list.archive_count;
-		list.archive_count = Math.max(0, list.archive_count + (member ? 1 : -1));
+		const previousImagesetCount = list.imageset_count;
+		list[countKey] = Math.max(0, list[countKey] + (member ? 1 : -1));
 		pendingId = list.id;
 
 		try {
 			const res = await fetch(
-				`/api/reading-lists/${encodeURIComponent(list.id)}/archives/${encodeURIComponent(archiveId)}`,
+				`/api/reading-lists/${encodeURIComponent(list.id)}/${itemPath}/${encodeURIComponent(itemId)}`,
 				{ method: member ? 'PUT' : 'DELETE' }
 			);
 			if (!active) return;
@@ -154,6 +164,7 @@
 			if (!res.ok) {
 				list.contains = !member;
 				list.archive_count = previousCount;
+				list.imageset_count = previousImagesetCount;
 				actionError = await errorMessage(res, 'Failed to update reading list.');
 				if (!active) return;
 				if (res.status === 404) await loadLists(true);
@@ -165,6 +176,7 @@
 			if (active) {
 				list.contains = !member;
 				list.archive_count = previousCount;
+				list.imageset_count = previousImagesetCount;
 				actionError = 'Failed to update reading list.';
 			}
 		} finally {
@@ -176,21 +188,21 @@
 	}
 
 	async function addToBulkList(list: ArchiveReadingList, focusTarget = captureFocus()) {
-		if (!active || singleMode || archiveIds === undefined || pendingId !== null) return;
+		if (!active || singleMode || itemIds === undefined || pendingId !== null) return;
 
 		actionError = null;
 		pendingId = list.id;
 
 		try {
-			const res = await fetch(`/api/reading-lists/${encodeURIComponent(list.id)}/archives`, {
+			const res = await fetch(`/api/reading-lists/${encodeURIComponent(list.id)}/${itemPath}`, {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ ids: archiveIds })
+				body: JSON.stringify({ ids: itemIds })
 			});
 			if (!active) return;
 
 			if (!res.ok) {
-				actionError = await errorMessage(res, 'Failed to add archives to reading list.');
+				actionError = await errorMessage(res, `Failed to add ${itemsWord} to reading list.`);
 				if (active && res.status === 404) await loadLists(true);
 				return;
 			}
@@ -205,12 +217,12 @@
 				return;
 			}
 
-			actionError = `Added ${result.succeeded} of ${result.requested} archives; ${result.failed.length} failed.`;
+			actionError = `Added ${result.succeeded} of ${result.requested} ${itemsWord}; ${result.failed.length} failed.`;
 			await revalidate();
 			if (!active) return;
 			await loadLists(true);
 		} catch {
-			if (active) actionError = 'Failed to add archives to reading list.';
+			if (active) actionError = `Failed to add ${itemsWord} to reading list.`;
 		} finally {
 			if (active) {
 				pendingId = null;
@@ -244,35 +256,43 @@
 			if (!active) return;
 			newListName = '';
 
-			if (singleMode && archiveId !== undefined) {
+			if (singleMode && itemId !== undefined) {
 				try {
 					const addRes = await fetch(
-						`/api/reading-lists/${encodeURIComponent(created.id)}/archives/${encodeURIComponent(archiveId)}`,
+						`/api/reading-lists/${encodeURIComponent(created.id)}/${itemPath}/${encodeURIComponent(itemId)}`,
 						{ method: 'PUT' }
 					);
 					if (!active) return;
 
 					if (!addRes.ok) {
-						actionError = await errorMessage(addRes, 'Failed to add archive to reading list.');
+						actionError = await errorMessage(addRes, `Failed to add ${itemWord} to reading list.`);
 						if (active) await loadLists(true);
 						return;
 					}
 
 					// Preserve the committed list locally if the follow-up reload fails.
-					lists = [...lists, { ...created, contains: true, archive_count: 1 }];
+					lists = [
+						...lists,
+						{
+							...created,
+							contains: true,
+							archive_count: kind === 'archive' ? 1 : 0,
+							imageset_count: kind === 'imageset' ? 1 : 0
+						}
+					];
 					await revalidate();
 					if (!active) return;
 					await loadLists(true);
 				} catch {
 					if (active) {
-						actionError = 'Failed to add archive to reading list.';
+						actionError = `Failed to add ${itemWord} to reading list.`;
 						await loadLists(true);
 					}
 				}
 				return;
 			}
 
-			if (archiveIds !== undefined) {
+			if (itemIds !== undefined) {
 				const createdList: ArchiveReadingList = { ...created, contains: false };
 				lists = [...lists, createdList];
 				await addToBulkList(createdList, focusTarget);
@@ -309,9 +329,9 @@
 		<Dialog.Title>Add to reading list</Dialog.Title>
 		<Dialog.Description>
 			{#if singleMode}
-				Choose the reading lists this archive belongs to.
+				Choose the reading lists this {itemWord} belongs to.
 			{:else}
-				Add {selectedCount} selected {selectedCount === 1 ? 'archive' : 'archives'} to a reading list.
+				Add {selectedCount} selected {selectedCount === 1 ? itemWord : itemsWord} to a reading list.
 			{/if}
 		</Dialog.Description>
 	</Dialog.Header>
@@ -328,7 +348,7 @@
 			</div>
 		{:else if lists.length === 0}
 			<p class="py-2 text-muted-foreground">
-				No reading lists yet. Create one below to group archives.
+				No reading lists yet. Create one below to group archives and image sets.
 			</p>
 		{:else if singleMode}
 			<div class="flex flex-col gap-1">
@@ -348,8 +368,8 @@
 						>
 							<span class="truncate">{list.name}</span>
 							<span class="shrink-0 text-muted-foreground">
-								{list.archive_count}
-								{list.archive_count === 1 ? 'archive' : 'archives'}
+								{list.archive_count + list.imageset_count}
+								{list.archive_count + list.imageset_count === 1 ? 'item' : 'items'}
 							</span>
 						</label>
 					</div>
@@ -367,8 +387,8 @@
 					>
 						<span class="truncate">{list.name}</span>
 						<span class="shrink-0 text-muted-foreground">
-							{list.archive_count}
-							{list.archive_count === 1 ? 'archive' : 'archives'}
+							{list.archive_count + list.imageset_count}
+							{list.archive_count + list.imageset_count === 1 ? 'item' : 'items'}
 						</span>
 					</Button>
 				{/each}

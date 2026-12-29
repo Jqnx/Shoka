@@ -101,6 +101,68 @@ CREATE TABLE archive_tag (archive_id TEXT, tag_id INTEGER);
 CREATE TABLE archive_parody (archive_id TEXT, parody_id INTEGER);
 CREATE TABLE archive_circle (archive_id TEXT, circle_id INTEGER);
 CREATE TABLE archive_character (archive_id TEXT, character_id INTEGER);
+
+CREATE TABLE imageset (
+    id TEXT PRIMARY KEY NOT NULL,
+    library_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT,
+    language TEXT,
+    category TEXT,
+    release_date DATETIME,
+    page_count INTEGER NOT NULL DEFAULT 0,
+    file_path TEXT UNIQUE NOT NULL,
+    file_size INTEGER NOT NULL DEFAULT 0,
+    mod_time DATETIME NOT NULL DEFAULT (datetime('now')),
+    cover_page INTEGER NOT NULL DEFAULT 0,
+    artists TEXT NOT NULL DEFAULT '[]',
+    tags TEXT NOT NULL DEFAULT '[]',
+    parodies TEXT NOT NULL DEFAULT '[]',
+    circles TEXT NOT NULL DEFAULT '[]',
+    characters TEXT NOT NULL DEFAULT '[]',
+    urls TEXT NOT NULL DEFAULT '[]',
+    created_at DATETIME NOT NULL DEFAULT (datetime('now')),
+    updated_at DATETIME NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE imageset_progress (
+    imageset_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    page INTEGER NOT NULL DEFAULT 0,
+    completed BOOLEAN NOT NULL DEFAULT FALSE,
+    last_read DATETIME NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, imageset_id)
+);
+
+CREATE TABLE imageset_favorite (
+    imageset_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    favorited_at DATETIME NOT NULL,
+    PRIMARY KEY (imageset_id, user_id)
+);
+
+CREATE TABLE imageset_rating (
+    imageset_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    rating INTEGER NOT NULL,
+    rated_at DATETIME NOT NULL,
+    PRIMARY KEY (imageset_id, user_id)
+);
+
+CREATE TABLE imageset_favorite_page (
+    imageset_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    page_index INTEGER NOT NULL,
+    favorited_at DATETIME NOT NULL,
+    PRIMARY KEY (imageset_id, user_id, page_index)
+);
+
+CREATE TABLE reading_list_imageset (
+    list_id TEXT NOT NULL REFERENCES reading_list (id) ON DELETE CASCADE,
+    imageset_id TEXT NOT NULL REFERENCES imageset (id) ON DELETE CASCADE,
+    added_at DATETIME NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (list_id, imageset_id)
+);
 `
 
 const readingListsTestFixture = `
@@ -138,6 +200,15 @@ INSERT INTO favorite_archive (archive_id, user_id, favorited_at) VALUES
 INSERT INTO archive_rating (archive_id, user_id, rating, rated_at) VALUES
     ('a1', 'user1', 4, '2026-01-02 12:00:00');
 
+INSERT INTO imageset (id, library_id, title, page_count, file_path, file_size, mod_time) VALUES
+    ('is1', 'lib1', 'Image Set One', 3, '/is1.zip', 100, '2026-01-01 00:00:00'),
+    ('is2', 'lib2', 'Image Set Hidden', 2, '/is2.zip', 100, '2026-01-01 00:00:00');
+
+INSERT INTO reading_list_imageset (list_id, imageset_id, added_at) VALUES
+    ('list1', 'is1', '2026-01-05 11:00:00'),
+    ('list1', 'is2', '2026-01-04 11:00:00'),
+    ('list2', 'is1', '2026-01-06 11:00:00');
+
 INSERT INTO artist (id, name) VALUES (1, 'Artist A');
 INSERT INTO archive_artist (archive_id, artist_id) VALUES ('a1', 1);
 INSERT INTO tag (id, name) VALUES (1, 'Tag A');
@@ -174,9 +245,14 @@ func newReadingListTestServer(t *testing.T) (http.Handler, *sql.DB) {
 			r.Post("/archives", h.AddArchivesToReadingList)
 			r.Put("/archives/{archiveId}", h.AddArchiveToReadingList)
 			r.Delete("/archives/{archiveId}", h.RemoveArchiveFromReadingList)
+			r.Get("/imagesets", h.GetReadingListImagesets)
+			r.Post("/imagesets", h.AddImagesetsToReadingList)
+			r.Put("/imagesets/{imagesetId}", h.AddImagesetToReadingList)
+			r.Delete("/imagesets/{imagesetId}", h.RemoveImagesetFromReadingList)
 		})
 	})
 	r.Get("/api/archives/{id}/reading-lists", h.GetArchiveReadingLists)
+	r.Get("/api/imagesets/{id}/reading-lists", h.GetImagesetReadingLists)
 
 	return r, db
 }
@@ -251,6 +327,7 @@ func assertStatus(t *testing.T, rec *httptest.ResponseRecorder, want int) {
 	}
 }
 
+//nolint:gocyclo // covers list, validation, create, and per-user duplicate rules
 func TestReadingListsListAndCreate(t *testing.T) {
 	t.Parallel()
 
@@ -270,8 +347,12 @@ func TestReadingListsListAndCreate(t *testing.T) {
 		t.Errorf("list1 archive_count = %d, want 3 (out-of-scope archive excluded)", lists.Items[0].ArchiveCount)
 	}
 
-	if lists.Items[1].ArchiveCount != 1 {
-		t.Errorf("list2 archive_count = %d, want 1", lists.Items[1].ArchiveCount)
+	if lists.Items[0].ImagesetCount != 1 {
+		t.Errorf("list1 imageset_count = %d, want 1", lists.Items[0].ImagesetCount)
+	}
+
+	if lists.Items[1].ArchiveCount != 1 || lists.Items[1].ImagesetCount != 1 {
+		t.Errorf("list2 counts = %d/%d, want 1/1", lists.Items[1].ArchiveCount, lists.Items[1].ImagesetCount)
 	}
 
 	for _, body := range []string{`{"name":""}`, `{"name":"   "}`, fmt.Sprintf(`{"name":%q}`, strings.Repeat("a", 65))} {
@@ -286,7 +367,7 @@ func TestReadingListsListAndCreate(t *testing.T) {
 		t.Errorf("created name = %q, want trimmed %q", created.Name, "Someday")
 	}
 
-	if created.ArchiveCount != 0 || created.ID == "" {
+	if created.ArchiveCount != 0 || created.ImagesetCount != 0 || created.ID == "" {
 		t.Errorf("created list = %+v, want generated id and zero archive_count", created)
 	}
 
@@ -363,7 +444,7 @@ func TestReadingListsRenameOwnershipAndDelete(t *testing.T) {
 	assertStatus(t, readingListRequest(t, h, "user1", scope, http.MethodPatch, "/api/reading-lists/list1", `{"name":"later"}`), http.StatusConflict)
 
 	renamed := decodeReadingListResponse(t, readingListRequest(t, h, "user1", scope, http.MethodPatch, "/api/reading-lists/list1", `{"name":"READ NEXT"}`))
-	if renamed.Name != "READ NEXT" || renamed.ArchiveCount != 3 {
+	if renamed.Name != "READ NEXT" || renamed.ArchiveCount != 3 || renamed.ImagesetCount != 1 {
 		t.Errorf("renamed list = %+v, want case-changed name and preserved count", renamed)
 	}
 
@@ -371,7 +452,7 @@ func TestReadingListsRenameOwnershipAndDelete(t *testing.T) {
 	assertStatus(t, readingListRequest(t, h, "user1", scope, http.MethodPatch, "/api/reading-lists/missing", `{"name":"Nope"}`), http.StatusNotFound)
 
 	got := decodeReadingListResponse(t, readingListRequest(t, h, "user1", scope, http.MethodGet, "/api/reading-lists/list2", ""))
-	if got.Name != "Later" || got.ArchiveCount != 1 {
+	if got.Name != "Later" || got.ArchiveCount != 1 || got.ImagesetCount != 1 {
 		t.Errorf("get list2 = %+v", got)
 	}
 
@@ -636,5 +717,164 @@ func TestReadingListBulkAddInsertsNewMembership(t *testing.T) {
 
 	if count != 1 {
 		t.Errorf("list2 membership for a2 = %d, want 1", count)
+	}
+}
+
+//nolint:gocyclo // covers list, membership, removal, and bulk add
+func TestReadingListImagesetsEndpoints(t *testing.T) {
+	t.Parallel()
+
+	h, db := newReadingListTestServer(t)
+	scope := readingListScope("lib1")
+
+	if _, err := db.ExecContext(t.Context(), `
+		INSERT INTO imageset (id, library_id, title, page_count, file_path, file_size, mod_time)
+		VALUES ('is3', 'lib1', 'Image Set Three', 4, '/is3.zip', 100, '2026-01-01 00:00:00');
+	`); err != nil {
+		t.Fatalf("seed imageset: %v", err)
+	}
+
+	rec := readingListRequest(t, h, "user1", scope, http.MethodGet, "/api/reading-lists/list1/imagesets", "")
+	assertStatus(t, rec, http.StatusOK)
+
+	var page ImagesetListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+		t.Fatalf("decode imageset page: %v", err)
+	}
+
+	if page.Total != 1 || len(page.Items) != 1 || page.Items[0].ID != "is1" {
+		t.Fatalf("list1 imagesets = %+v, want only is1", page)
+	}
+
+	rec = readingListRequest(t, h, "user1", scope, http.MethodGet, "/api/imagesets/is1/reading-lists", "")
+	assertStatus(t, rec, http.StatusOK)
+
+	var lists ArchiveReadingListsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &lists); err != nil {
+		t.Fatalf("decode imageset reading lists: %v", err)
+	}
+
+	if len(lists.Items) != 2 || !lists.Items[0].Contains || !lists.Items[1].Contains {
+		t.Fatalf("imageset reading lists = %+v, want both lists containing is1", lists.Items)
+	}
+
+	if lists.Items[0].ImagesetCount != 1 || lists.Items[1].ImagesetCount != 1 {
+		t.Fatalf("imageset reading list counts = %d/%d, want 1/1", lists.Items[0].ImagesetCount, lists.Items[1].ImagesetCount)
+	}
+
+	assertStatus(t, readingListRequest(t, h, "user1", scope, http.MethodPut, "/api/reading-lists/list2/imagesets/is3", ""), http.StatusNoContent)
+	rec = readingListRequest(t, h, "user1", scope, http.MethodGet, "/api/reading-lists/list2/imagesets", "")
+	assertStatus(t, rec, http.StatusOK)
+
+	page = ImagesetListResponse{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+		t.Fatalf("decode list2 imagesets: %v", err)
+	}
+
+	if page.Total != 2 {
+		t.Fatalf("list2 imageset total = %d, want 2", page.Total)
+	}
+
+	assertStatus(t, readingListRequest(t, h, "user1", scope, http.MethodDelete, "/api/reading-lists/list2/imagesets/is3", ""), http.StatusNoContent)
+
+	rec = readingListRequest(t, h, "user1", scope, http.MethodPost, "/api/reading-lists/list2/imagesets", `{"ids":["is1","is3","missing"]}`)
+	assertStatus(t, rec, http.StatusOK)
+
+	var bulk BulkResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &bulk); err != nil {
+		t.Fatalf("decode bulk result: %v", err)
+	}
+
+	if bulk.Requested != 3 || bulk.Succeeded != 2 || len(bulk.Failed) != 1 || bulk.Failed[0].ID != "missing" {
+		t.Fatalf("bulk result = %+v", bulk)
+	}
+}
+
+//nolint:gocyclo // covers access, pagination, duplicate-add, bulk, and cascade behavior
+func TestReadingListImagesetsAccessPaginationAndCascade(t *testing.T) {
+	t.Parallel()
+
+	h, db := newReadingListTestServer(t)
+	scope := readingListScope("lib1")
+
+	if _, err := db.ExecContext(t.Context(), `
+		INSERT INTO imageset (id, library_id, title, page_count, file_path, file_size, mod_time) VALUES
+			('is3', 'lib1', 'Image Set Three', 4, '/is3.zip', 100, '2026-01-01 00:00:00'),
+			('is4', 'lib1', 'Image Set Four', 4, '/is4.zip', 100, '2026-01-01 00:00:00');
+		INSERT INTO reading_list_imageset (list_id, imageset_id, added_at) VALUES
+			('list1', 'is3', '2026-01-06 11:00:00'),
+			('list1', 'is4', '2026-01-04 10:00:00');
+	`); err != nil {
+		t.Fatalf("seed imagesets: %v", err)
+	}
+
+	rec := readingListRequest(t, h, "user1", scope, http.MethodGet, "/api/reading-lists/list1/imagesets?page=2&limit=2", "")
+	assertStatus(t, rec, http.StatusOK)
+
+	var page2 ImagesetListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &page2); err != nil {
+		t.Fatalf("decode imageset page2: %v", err)
+	}
+
+	if page2.Total != 3 || page2.Page != 2 || page2.Limit != 2 || len(page2.Items) != 1 || page2.Items[0].ID != "is4" {
+		t.Fatalf("imageset page2 = %+v, want total 3 and [is4]", page2)
+	}
+
+	rec = readingListRequest(t, h, "user1", scope, http.MethodGet, "/api/imagesets/is1/reading-lists", "")
+	assertStatus(t, rec, http.StatusOK)
+
+	var reverseLists ArchiveReadingListsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &reverseLists); err != nil {
+		t.Fatalf("decode reverse lists: %v", err)
+	}
+
+	if reverseLists.Items[0].ImagesetCount != 3 || reverseLists.Items[1].ImagesetCount != 1 {
+		t.Fatalf("reverse imageset counts = %d/%d, want 3/1", reverseLists.Items[0].ImagesetCount, reverseLists.Items[1].ImagesetCount)
+	}
+
+	assertStatus(t, readingListRequest(t, h, "user1", scope, http.MethodPut, "/api/reading-lists/list1/imagesets/is1", ""), http.StatusNoContent)
+
+	var addedAt string
+	if err := db.QueryRowContext(t.Context(),
+		`SELECT added_at FROM reading_list_imageset WHERE list_id = 'list1' AND imageset_id = 'is1'`,
+	).Scan(&addedAt); err != nil {
+		t.Fatalf("query duplicate imageset added_at: %v", err)
+	}
+
+	if !strings.HasPrefix(addedAt, "2026-01-05T11:00:00") {
+		t.Errorf("duplicate imageset added_at = %q, want original timestamp preserved", addedAt)
+	}
+
+	assertStatus(t, readingListRequest(t, h, "user1", scope, http.MethodPut, "/api/reading-lists/list1/imagesets/is2", ""), http.StatusNotFound)
+	assertStatus(t, readingListRequest(t, h, "user1", scope, http.MethodPut, "/api/reading-lists/list1/imagesets/missing", ""), http.StatusNotFound)
+	assertStatus(t, readingListRequest(t, h, "user1", scope, http.MethodPut, "/api/reading-lists/list3/imagesets/is1", ""), http.StatusNotFound)
+	assertStatus(t, readingListRequest(t, h, "user1", scope, http.MethodGet, "/api/reading-lists/missing/imagesets", ""), http.StatusNotFound)
+
+	assertStatus(t, readingListRequest(t, h, "user1", scope, http.MethodPost, "/api/reading-lists/list2/imagesets", `{"ids":["is1","is2"]}`), http.StatusForbidden)
+
+	var is2Memberships int
+	if err := db.QueryRowContext(t.Context(),
+		`SELECT COUNT(*) FROM reading_list_imageset WHERE list_id = 'list2' AND imageset_id = 'is2'`,
+	).Scan(&is2Memberships); err != nil {
+		t.Fatalf("count is2 membership: %v", err)
+	}
+
+	if is2Memberships != 0 {
+		t.Error("rejected bulk add changed imageset membership")
+	}
+
+	assertStatus(t, readingListRequest(t, h, "user1", scope, http.MethodDelete, "/api/reading-lists/list1", ""), http.StatusNoContent)
+
+	var remainingMemberships, remainingImagesets int
+	if err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM reading_list_imageset WHERE list_id = 'list1'`).Scan(&remainingMemberships); err != nil {
+		t.Fatalf("count remaining memberships: %v", err)
+	}
+
+	if err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM imageset`).Scan(&remainingImagesets); err != nil {
+		t.Fatalf("count remaining imagesets: %v", err)
+	}
+
+	if remainingMemberships != 0 || remainingImagesets != 4 {
+		t.Fatalf("after list delete: memberships=%d imagesets=%d, want 0/4", remainingMemberships, remainingImagesets)
 	}
 }

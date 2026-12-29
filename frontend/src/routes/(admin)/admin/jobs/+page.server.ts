@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import type { JobSnapshot } from '$lib/types';
-import { errorMessage } from '$lib/server/api';
+import { errorMessage, jsonOr } from '$lib/server/api';
 import { can } from '$lib/auth/permissions';
 
 // Rendered until the SSE stream delivers its first snapshot (and whenever the
@@ -18,7 +18,7 @@ export const load: PageServerLoad = async ({ fetch, locals }) => {
 	const res = await fetch('/api/admin/jobs');
 
 	return {
-		snapshot: res.ok ? ((await res.json()) as JobSnapshot) : EMPTY_SNAPSHOT,
+		snapshot: await jsonOr<JobSnapshot>(res, EMPTY_SNAPSHOT),
 		error: res.ok ? null : await errorMessage(res, 'Failed to load jobs.')
 	};
 };

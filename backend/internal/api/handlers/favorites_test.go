@@ -33,6 +33,22 @@ CREATE TABLE favorite_page (
     PRIMARY KEY (archive_id, user_id, page_index)
 );
 
+CREATE TABLE imageset (
+    id TEXT PRIMARY KEY NOT NULL,
+    library_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    page_count INTEGER NOT NULL,
+    updated_at DATETIME NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE imageset_favorite_page (
+    imageset_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    page_index INTEGER NOT NULL,
+    favorited_at DATETIME NOT NULL,
+    PRIMARY KEY (imageset_id, user_id, page_index)
+);
+
 CREATE TABLE audio (
     id TEXT PRIMARY KEY NOT NULL,
     library_id TEXT NOT NULL,
@@ -73,6 +89,16 @@ INSERT INTO favorite_page (archive_id, user_id, page_index, favorited_at) VALUES
     ('a1', 'user1', 9, '2026-01-01 15:00:00'),
     ('a3', 'user1', 0, '2026-01-01 13:00:00'),
     ('a1', 'user2', 2, '2026-01-01 17:00:00');
+
+INSERT INTO imageset (id, library_id, title, page_count) VALUES
+    ('is1', 'lib1', 'Image Set One', 3),
+    ('is2', 'lib2', 'Image Set Hidden', 2);
+
+INSERT INTO imageset_favorite_page (imageset_id, user_id, page_index, favorited_at) VALUES
+    ('is1', 'user1', 1, '2026-01-01 11:00:00'),
+    ('is1', 'user1', 9, '2026-01-01 16:00:00'),
+    ('is2', 'user1', 0, '2026-01-01 14:00:00'),
+    ('is1', 'user2', 0, '2026-01-01 19:00:00');
 
 INSERT INTO audio (id, library_id, title) VALUES
     ('au1', 'lib1', 'Audio One'),
@@ -135,17 +161,19 @@ func getFavoritesPage(t *testing.T, h *FavoriteHandler, page, limit string) Favo
 }
 
 type favoriteWant struct {
-	kind      string
-	archiveID string
-	audioID   string
-	index     int
+	kind       string
+	archiveID  string
+	imagesetID string
+	audioID    string
+	index      int
 }
 
 func assertFavoriteItem(t *testing.T, item FavoriteImageItem, want favoriteWant) {
 	t.Helper()
 
 	if item.Kind != want.kind || item.ArchiveID != want.archiveID ||
-		item.AudioID != want.audioID || item.PageIndex != want.index {
+		item.ImagesetID != want.imagesetID || item.AudioID != want.audioID ||
+		item.PageIndex != want.index {
 		t.Errorf("item = %+v, want %s %s%s index %d",
 			item, want.kind, want.archiveID, want.audioID, want.index)
 	}
@@ -172,8 +200,8 @@ func TestFavoritePagesMixedFeed(t *testing.T) {
 	h := newFavoritesHandler(t)
 
 	first := getFavoritesPage(t, h, "1", "2")
-	if first.Total != 3 {
-		t.Fatalf("total = %d, want 3 (stale, out-of-scope and other users' rows excluded)", first.Total)
+	if first.Total != 4 {
+		t.Fatalf("total = %d, want 4 (stale, out-of-scope and other users' rows excluded)", first.Total)
 	}
 
 	if len(first.Items) != 2 {
@@ -192,10 +220,11 @@ func TestFavoritePagesMixedFeed(t *testing.T) {
 	want := []favoriteWant{
 		{kind: "archive", archiveID: "a2", index: 0},
 		{kind: "audio", audioID: "au1", index: 1},
+		{kind: libraryTypeImageset, imagesetID: "is1", index: 1},
 		{kind: "archive", archiveID: "a1", index: 1},
 	}
 
 	for i, w := range want {
-		assertFavoritePage(t, h, strconv.Itoa(i+1), 3, w)
+		assertFavoritePage(t, h, strconv.Itoa(i+1), 4, w)
 	}
 }

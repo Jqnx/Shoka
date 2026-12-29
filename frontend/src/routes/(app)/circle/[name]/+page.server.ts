@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { loadAudioSections } from '$lib/server/audio-sections';
+import { jsonOr } from '$lib/server/api';
 import type { ArchiveListResponse, CircleArtist } from '$lib/types';
 
 const LIMIT = 40;
@@ -17,7 +18,7 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent }) => {
 	]);
 	if (!res.ok) error(res.status === 404 ? 404 : 500, 'Failed to load archives');
 	const data: ArchiveListResponse = await res.json();
-	const artists: CircleArtist[] = artistsRes.ok ? await artistsRes.json() : [];
+	const artists = await jsonOr<CircleArtist[]>(artistsRes, []);
 	return {
 		name: params.name,
 		archives: data.items ?? [],

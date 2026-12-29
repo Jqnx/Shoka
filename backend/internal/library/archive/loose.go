@@ -28,12 +28,19 @@ type looseFolderArchive struct {
 // InspectLooseFolder returns the fingerprint of an image directory. ok is false
 // when the directory contains no supported page images.
 func InspectLooseFolder(path string) (Fingerprint, bool, error) {
+	state, _, ok, err := InspectLooseFolderPages(path)
+	return state, ok, err
+}
+
+// InspectLooseFolderPages returns the fingerprint and page count of an image
+// directory. ok is false when the directory contains no supported page images.
+func InspectLooseFolderPages(path string) (Fingerprint, int, bool, error) {
 	pages, state, err := collectLooseFolder(path)
 	if err != nil {
-		return Fingerprint{}, false, err
+		return Fingerprint{}, 0, false, err
 	}
 
-	return state, len(pages) > 0, nil
+	return state, len(pages), len(pages) > 0, nil
 }
 
 func collectLooseFolder(root string) ([]Page, Fingerprint, error) {

@@ -8,6 +8,7 @@
 
 	let {
 		archiveId,
+		apiBase,
 		pageCount,
 		currentPage,
 		settings,
@@ -22,6 +23,7 @@
 		onToggleToolbar
 	}: {
 		archiveId: string;
+		apiBase: string;
 		pageCount: number;
 		currentPage: number;
 		settings: ReaderSettings;
@@ -119,14 +121,14 @@
 				class:me-auto={settings.fit_mode === 'original' && position === displayIndexes.length - 1}
 			>
 				<ImageContextMenu
-					src={pageUrl(archiveId, index)}
+					src={pageUrl(apiBase, index)}
 					downloadName="{archiveId}-page-{index + 1}"
 					actions={pageActions}
 				>
 					{#snippet trigger({ props })}
 						<img
 							{...props}
-							src={pageUrl(archiveId, index)}
+							src={pageUrl(apiBase, index)}
 							alt="Page {index + 1}"
 							style={pageImageStyle(settings.fit_mode)}
 							class="object-contain select-none"
@@ -141,6 +143,6 @@
 
 <div class="hidden">
 	{#each preloadIndexes as index (index)}
-		<img src={pageUrl(archiveId, index)} alt="" />
+		<img src={pageUrl(apiBase, index)} alt="" />
 	{/each}
 </div>

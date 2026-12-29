@@ -20,7 +20,7 @@ import (
 // in sync with the CHECK constraint on library.type in the migrations),
 // regardless of whether a Scanner is registered for it yet. Used to tell
 // clients which types exist versus which are actually usable today.
-var AllLibraryTypes = []string{"doujinshi", "audio"}
+var AllLibraryTypes = []string{"doujinshi", "audio", "imageset"}
 
 // Manager owns the set of active libraries: for each one it runs a
 // filesystem Watcher, and it dispatches scan jobs (see jobs.Scannable) to
@@ -67,6 +67,7 @@ func NewManager(cfg *config.Config, queries *sqlc.Queries, db *sql.DB, queue Job
 	m.scanners = map[string]Scanner{
 		"doujinshi": NewArchiveScanner(cfg, queries, db, queue, logger),
 		"audio":     NewAudioScanner(cfg, queries, db, queue, logger),
+		"imageset":  NewImagesetScanner(cfg, queries, db, queue, logger),
 	}
 
 	return m

@@ -25,6 +25,6 @@ export function backgroundClass(background: ReaderBackground): string {
 	}
 }
 
-export function pageUrl(archiveId: string, index: number): string {
-	return `/api/archives/${archiveId}/pages/${index}`;
+export function pageUrl(apiBase: string, index: number): string {
+	return `${apiBase}/pages/${index}`;
 }

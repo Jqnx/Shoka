@@ -36,6 +36,7 @@ func (s *Server) MountMiddleware() {
 type apiHandlers struct {
 	test           *handlers.TestHandler
 	archive        *handlers.ArchiveHandler
+	imageset       *handlers.ImagesetHandler
 	metadata       *handlers.MetadataHandler
 	admin          *handlers.AdminHandler
 	job            *handlers.JobHandler
@@ -63,6 +64,7 @@ func (s *Server) newAPIHandlers() apiHandlers {
 	return apiHandlers{
 		test:           handlers.NewTestHandler(s.Queries, s.Processor, s.Log),
 		archive:        handlers.NewArchiveHandler(s.Queries, s.DB, s.Log, s.Processor, s.Cache, s.Queue, s.Thumbnails, s.Pipeline, s.Activity),
+		imageset:       handlers.NewImagesetHandler(s.Queries, s.DB, s.Log, s.Processor, s.Cache, s.Queue, s.Thumbnails, s.Pipeline, s.Activity),
 		metadata:       handlers.NewMetadataHandler(s.Queries, s.DB, s.Pipeline, s.Processor, s.Log),
 		admin:          handlers.NewAdminHandler(s.Queries, s.Maintenance, s.Log),
 		job:            handlers.NewJobHandler(s.Queries, s.Log),
@@ -106,6 +108,7 @@ func (s *Server) MountHandlers() {
 		mountEntityRoutes(r, h)
 		mountAudioRoutes(r, h)
 		mountArchiveDetailRoutes(r, h)
+		mountImagesetRoutes(r, h)
 		mountAdminRoutes(r, h)
 		mountTestRoutes(r, h)
 	})
@@ -137,6 +140,10 @@ func mountBrowseRoutes(r chi.Router, h apiHandlers) {
 	r.Get("/api/archives/random", h.archive.GetRandomArchive)
 	r.Get("/api/archives/recently-read", h.archive.GetRecentlyRead)
 	r.Get("/api/archives/favorites", h.archive.GetFavorites)
+	r.Get("/api/imagesets", h.imageset.GetImagesets)
+	r.Get("/api/imagesets/facets", h.imageset.GetImagesetFacets)
+	r.Get("/api/imagesets/sort-options", h.imageset.GetImagesetSortOptions)
+	r.Get("/api/imagesets/random", h.imageset.GetRandomImageset)
 	r.Get("/api/favorites/pages", h.favorite.GetFavoritePages)
 
 	// Registered before the /api/archives/{id} routes below: chi matches
@@ -165,6 +172,10 @@ func mountReadingListRoutes(r chi.Router, h apiHandlers) {
 			r.Post("/archives", h.readingList.AddArchivesToReadingList)
 			r.Put("/archives/{archiveId}", h.readingList.AddArchiveToReadingList)
 			r.Delete("/archives/{archiveId}", h.readingList.RemoveArchiveFromReadingList)
+			r.Get("/imagesets", h.readingList.GetReadingListImagesets)
+			r.Post("/imagesets", h.readingList.AddImagesetsToReadingList)
+			r.Put("/imagesets/{imagesetId}", h.readingList.AddImagesetToReadingList)
+			r.Delete("/imagesets/{imagesetId}", h.readingList.RemoveImagesetFromReadingList)
 		})
 	})
 }
@@ -275,6 +286,32 @@ func mountAudioRoutes(r chi.Router, h apiHandlers) {
 // mountArchiveDetailRoutes registers the single-archive routes and their
 // metadata sub-resources. Mounted after mountBrowseRoutes so the static
 // /api/archives/* routes it shares a prefix with are matched first.
+func mountImagesetRoutes(r chi.Router, h apiHandlers) {
+	r.Route("/api/imagesets/{id}", func(r chi.Router) {
+		r.Get("/", h.imageset.GetImageset)
+		r.With(requirePermission(auth.ImagesetDelete)).Delete("/", h.imageset.DeleteImageset)
+		r.Get("/cover", h.imageset.GetImagesetCover)
+		r.With(requirePermission(auth.ImagesetCover)).Put("/cover", h.imageset.SetImagesetCover)
+		r.Get("/pages/{index}", h.imageset.GetImagesetPage)
+		r.Get("/pages/{index}/thumbnail", h.imageset.GetImagesetPageThumbnail)
+		r.With(requirePermission(auth.ImagesetThumbnail)).Post("/thumbnails", h.imageset.GenerateImagesetThumbnails)
+		r.Get("/thumbnails/events", h.imageset.StreamImagesetThumbnailEvents)
+		r.Put("/started", h.imageset.MarkImagesetStarted)
+		r.Put("/progress", h.imageset.UpdateImagesetProgress)
+		r.Delete("/progress", h.imageset.DeleteImagesetProgress)
+		r.Put("/favorite", h.imageset.AddImagesetFavorite)
+		r.Delete("/favorite", h.imageset.RemoveImagesetFavorite)
+		r.Get("/favorite-pages", h.imageset.GetImagesetFavoritePageIndices)
+		r.Put("/pages/{index}/favorite", h.imageset.AddImagesetFavoritePage)
+		r.Delete("/pages/{index}/favorite", h.imageset.RemoveImagesetFavoritePage)
+		r.Put("/rating", h.imageset.SetImagesetRating)
+		r.Delete("/rating", h.imageset.RemoveImagesetRating)
+		r.Get("/reading-lists", h.readingList.GetImagesetReadingLists)
+		r.With(requirePermission(auth.MetadataFetch)).Post("/metadata", h.imageset.RefreshImagesetMetadata)
+		r.With(requirePermission(auth.MetadataFetch)).Post("/metadata/{source}", h.imageset.RefreshImagesetMetadataFromSource)
+	})
+}
+
 func mountArchiveDetailRoutes(r chi.Router, h apiHandlers) {
 	r.Route("/api/archives/{id}", func(r chi.Router) {
 		r.Get("/", h.archive.GetArchive)

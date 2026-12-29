@@ -3,4 +3,4 @@
 // server-only dependencies, so it also lives at $lib/api.ts for components
 // that need it directly (SvelteKit forbids importing $lib/server/* from
 // client code).
-export { errorMessage } from '$lib/api';
+export { errorMessage, jsonOr } from '$lib/api';

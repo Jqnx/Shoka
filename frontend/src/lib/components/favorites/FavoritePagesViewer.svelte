@@ -2,6 +2,7 @@
 	import {
 		favoriteImageEndpoint,
 		favoriteImageLabel,
+		favoriteImageOpenLabel,
 		favoriteImageSrc,
 		favoriteImageWorkHref,
 		type FitMode,
@@ -14,9 +15,8 @@
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Slider } from '$lib/components/ui/slider/index.js';
 	import { Switch } from '$lib/components/ui/switch/index.js';
+	import FavoriteWorkIcon from '$lib/components/favorites/FavoriteWorkIcon.svelte';
 	import {
-		AudioLines,
-		BookOpen,
 		ChevronLeft,
 		ChevronRight,
 		Heart,
@@ -329,13 +329,9 @@
 					<a
 						href={resolve(favoriteImageWorkHref(current))}
 						class="flex h-full max-w-32 min-w-0 items-center gap-2 px-2 text-xs font-medium hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset sm:max-w-56"
-						title="Open {current.title} in the library"
+						title="Open {current.title} in the library — {favoriteImageOpenLabel(current)}"
 					>
-						{#if current.kind === 'audio'}
-							<AudioLines class="size-4 shrink-0" />
-						{:else}
-							<BookOpen class="size-4 shrink-0" />
-						{/if}
+						<FavoriteWorkIcon kind={current.kind} class="size-4 shrink-0" />
 						<span class="truncate">{current.title}</span>
 						<span class="shrink-0 text-muted-foreground">{favoriteImageLabel(current)}</span>
 					</a>

@@ -33,6 +33,23 @@ CREATE TABLE audio (
     updated_at DATETIME
 );
 
+CREATE TABLE imageset (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    summary TEXT,
+    language TEXT,
+    category TEXT,
+    release_date DATETIME,
+    page_count INTEGER NOT NULL DEFAULT 0,
+    artists TEXT NOT NULL DEFAULT '[]',
+    tags TEXT NOT NULL DEFAULT '[]',
+    parodies TEXT NOT NULL DEFAULT '[]',
+    circles TEXT NOT NULL DEFAULT '[]',
+    characters TEXT NOT NULL DEFAULT '[]',
+    urls TEXT NOT NULL DEFAULT '[]',
+    updated_at DATETIME
+);
+
 CREATE TABLE artist (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
